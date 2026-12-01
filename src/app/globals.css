@@ -1,0 +1,289 @@
+@import "tailwindcss";
+
+/* App font (Figtree, loaded in src/app/fonts.js) and a slightly larger text scale.
+   Colours are untouched. Each step is ~1px bigger than Tailwind's default. */
+/* Brand colour: #00786f, used as a flat solid colour (no gradients).
+   Tailwind's teal and emerald shades are remapped to tints/shades of it, so every
+   teal-* / emerald-* class in the app is the same brand colour. */
+@theme {
+  --color-brand: #00786f;
+  --color-brand-dark: #00635c;
+  --color-brand-light: #e6f2f1;
+
+  --color-teal-50: #e6f2f1;
+  --color-teal-100: #cce4e2;
+  --color-teal-200: #99c9c5;
+  --color-teal-300: #66aea8;
+  --color-teal-400: #33938b;
+  --color-teal-500: #00867c;
+  --color-teal-600: #00786f;
+  --color-teal-700: #00786f;
+  --color-teal-800: #00635c;
+  --color-teal-900: #004f49;
+  --color-teal-950: #003a36;
+
+  --color-emerald-50: #e6f2f1;
+  --color-emerald-100: #cce4e2;
+  --color-emerald-200: #99c9c5;
+  --color-emerald-300: #66aea8;
+  --color-emerald-400: #33938b;
+  --color-emerald-500: #00786f;
+  --color-emerald-600: #00786f;
+  --color-emerald-700: #00635c;
+  --color-emerald-800: #004f49;
+  --color-emerald-900: #003a36;
+  --color-emerald-950: #002b28;
+}
+
+@theme inline {
+  --font-sans: var(--font-app), system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+
+  /* Text scale: every step is 3px bigger than Tailwind's default (2px more than before). */
+  --text-xs: 0.9375rem;   /* 15px (default 12) */
+  --text-sm: 1.0625rem;   /* 17px (default 14) */
+  --text-base: 1.1875rem; /* 19px (default 16) */
+  --text-lg: 1.3125rem;   /* 21px (default 18) */
+  --text-xl: 1.4375rem;   /* 23px (default 20) */
+  --text-2xl: 1.6875rem;  /* 27px (default 24) */
+  --text-3xl: 2.0625rem;  /* 33px (default 30) */
+  --text-4xl: 2.4375rem;  /* 39px (default 36) */
+  --text-5xl: 3.1875rem;  /* 51px (default 48) */
+  --text-6xl: 3.9375rem;  /* 63px (default 60) */
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ---------------------------------------------------------------------------
+   Font sizes, step 2.
+   - <p> text stays 1px bigger than other text: Tailwind default + 4px.
+   - Fixed sizes written as text-[Npx] in the code also get +2px here.
+   These rules sit outside Tailwind's layers on purpose, so they win over the
+   text-* classes. Change the numbers here to tune it.
+   --------------------------------------------------------------------------- */
+body { font-weight: 400; }
+p { font-size: calc(1em + 2px); }
+p.text-xs { font-size: calc(0.75rem + 4px); }
+p.text-sm { font-size: calc(0.875rem + 4px); }
+p.text-base { font-size: calc(1rem + 4px); }
+p.text-lg { font-size: calc(1.125rem + 4px); }
+p.text-xl { font-size: calc(1.25rem + 4px); }
+p.text-2xl { font-size: calc(1.5rem + 4px); }
+p.text-3xl { font-size: calc(1.875rem + 4px); }
+p.text-4xl { font-size: calc(2.25rem + 4px); }
+.text-\[11px\] { font-size: 13px; }
+p.text-\[11px\] { font-size: 14px; }
+.text-\[11\.5px\] { font-size: 13.5px; }
+p.text-\[11\.5px\] { font-size: 14.5px; }
+.text-\[12px\] { font-size: 14px; }
+p.text-\[12px\] { font-size: 15px; }
+.text-\[13px\] { font-size: 15px; }
+p.text-\[13px\] { font-size: 16px; }
+.text-\[14px\] { font-size: 16px; }
+p.text-\[14px\] { font-size: 17px; }
+.text-\[15px\] { font-size: 17px; }
+p.text-\[15px\] { font-size: 18px; }
+.text-\[16px\] { font-size: 18px; }
+p.text-\[16px\] { font-size: 19px; }
+.text-\[18px\] { font-size: 20px; }
+p.text-\[18px\] { font-size: 21px; }
+.text-\[22px\] { font-size: 24px; }
+p.text-\[22px\] { font-size: 25px; }
+.text-\[28px\] { font-size: 30px; }
+p.text-\[28px\] { font-size: 31px; }
+.text-\[32px\] { font-size: 34px; }
+p.text-\[32px\] { font-size: 35px; }
+.text-\[34px\] { font-size: 36px; }
+p.text-\[34px\] { font-size: 37px; }
+.text-\[40px\] { font-size: 42px; }
+p.text-\[40px\] { font-size: 43px; }
+@media (min-width: 40rem) {
+  .sm\:text-\[28px\] { font-size: 30px; }
+  .sm\:text-\[32px\] { font-size: 34px; }
+  p.sm\:text-xs { font-size: calc(0.75rem + 4px); }
+  p.sm\:text-sm { font-size: calc(0.875rem + 4px); }
+  p.sm\:text-base { font-size: calc(1rem + 4px); }
+  p.sm\:text-lg { font-size: calc(1.125rem + 4px); }
+  p.sm\:text-xl { font-size: calc(1.25rem + 4px); }
+  p.sm\:text-2xl { font-size: calc(1.5rem + 4px); }
+  p.sm\:text-3xl { font-size: calc(1.875rem + 4px); }
+  p.sm\:text-4xl { font-size: calc(2.25rem + 4px); }
+  .sm\:text-\[34px\] { font-size: 36px; }
+  .sm\:text-\[40px\] { font-size: 42px; }
+}
+@media (min-width: 48rem) {
+  p.md\:text-xs { font-size: calc(0.75rem + 4px); }
+  p.md\:text-sm { font-size: calc(0.875rem + 4px); }
+  p.md\:text-base { font-size: calc(1rem + 4px); }
+  p.md\:text-lg { font-size: calc(1.125rem + 4px); }
+  p.md\:text-xl { font-size: calc(1.25rem + 4px); }
+  p.md\:text-2xl { font-size: calc(1.5rem + 4px); }
+  p.md\:text-3xl { font-size: calc(1.875rem + 4px); }
+  p.md\:text-4xl { font-size: calc(2.25rem + 4px); }
+  .md\:text-\[34px\] { font-size: 36px; }
+  .md\:text-\[40px\] { font-size: 42px; }
+}
+@media (min-width: 64rem) {
+  p.lg\:text-xs { font-size: calc(0.75rem + 4px); }
+  p.lg\:text-sm { font-size: calc(0.875rem + 4px); }
+  p.lg\:text-base { font-size: calc(1rem + 4px); }
+  p.lg\:text-lg { font-size: calc(1.125rem + 4px); }
+  p.lg\:text-xl { font-size: calc(1.25rem + 4px); }
+  p.lg\:text-2xl { font-size: calc(1.5rem + 4px); }
+  p.lg\:text-3xl { font-size: calc(1.875rem + 4px); }
+  p.lg\:text-4xl { font-size: calc(2.25rem + 4px); }
+  .lg\:text-\[34px\] { font-size: 36px; }
+  .lg\:text-\[40px\] { font-size: 42px; }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-12px); }
+}
+
+@keyframes wave {
+  0%   { transform: translateX(-2.5%); }
+  100% { transform: translateX(2.5%); }
+}
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+
+.animate-float { animation: float 7s ease-in-out infinite; }
+.animate-float-slow { animation: float 10s ease-in-out infinite; }
+.animate-wave { animation: wave 14s ease-in-out infinite alternate; }
+.animate-wave-slow { animation: wave 20s ease-in-out infinite alternate-reverse; }
+.animate-marquee { animation: marquee 45s linear infinite; }
+.animate-marquee-rev { animation: marquee 55s linear infinite reverse; }
+
+.marquee-pause:hover .animate-marquee,
+.marquee-pause:hover .animate-marquee-rev { animation-play-state: paused; }
+
+html { scroll-behavior: smooth; }
+/* Animations for the booking popups and the dock menu (moved here from <style jsx> to fix a hydration mismatch). */
+/* from Doctors.js */
+  .modal-fade {
+    animation: fade-in 0.15s ease-out;
+  }
+  .modal-pop {
+    animation: pop-in 0.18s ease-out;
+  }
+  .sheet-up {
+    animation: sheet-in 0.22s ease-out;
+  }
+  .side-in {
+    animation: side-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes side-in {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96) translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .modal-fade,
+    .modal-pop,
+    .sheet-up,
+    .side-in {
+      animation: none !important;
+    }
+  }
+
+/* from Doctors.js */
+  .bk-fade {
+    animation: bk-fade 0.15s ease-out;
+  }
+  .bk-pop {
+    animation: bk-pop 0.2s ease-out;
+  }
+  .bk-step {
+    animation: bk-step 0.25s ease-out;
+  }
+  @keyframes bk-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes bk-pop {
+    from {
+      opacity: 0;
+      transform: scale(0.97) translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes bk-step {
+    from {
+      opacity: 0;
+      transform: translateX(14px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bk-fade,
+    .bk-pop,
+    .bk-step {
+      animation: none !important;
+    }
+  }
+
+/* from DockNav.js */
+  .nav-menu {
+    animation: nav-menu-in 0.14s ease-out;
+  }
+  @keyframes nav-menu-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96) translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nav-menu {
+      animation: none;
+    }
+  }

@@ -1,0 +1,571 @@
+"use client";
+
+// src/app/activities/page.js
+// URL: /activities  ("Activities" in the menu, for patients after the OTP login)
+// Everything the patient has done: completed sessions (who with, when), upcoming sessions,
+// cancelled ones, and DRAFTS (bookings they filled in but didn't pay for yet).
+//
+// Data:
+//   GET {API}/patient/activities    -> header, stats, next_session, this_month, profile, activities[]
+//   GET {API}/patient/booking/draft -> the latest unpaid booking (shown under Drafts)
+//   + drafts saved in this browser by the booking popup (src/lib/bookingDrafts.js)
+// Both calls send the Bearer token from the OTP login.
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import Icon from "@/components/ui/Icon";
+import { useAuth } from "@/components/layout/DockNav";
+import { Avatar, ProfileEditor } from "@/components/layout/PatientProfile";
+import { listDrafts, onDraftsChange, dismissDraft, draftFromServer, mergeDrafts, STEP_LABELS } from "@/lib/bookingDrafts";
+
+const ACTIVITIES_PATH = "/patient/activities";
+const DRAFT_PATH = "/patient/booking/draft";
+
+const I = {
+  check: "M5 13l4 4L19 7",
+  calendar: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z",
+  clock: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2",
+  video: "M3 7a2 2 0 012-2h9a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7zM16 10l5-3v10l-5-3",
+  phone: "M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z",
+  pin: "M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11zM12 12a2 2 0 100-4 2 2 0 000 4z",
+  close: "M6 6l12 12M18 6L6 18",
+  arrow: "M5 12h14M13 6l6 6-6 6",
+  alert: "M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z",
+  refresh: "M3 12a9 9 0 019-9 9.8 9.8 0 016.7 2.8L21 8M21 3v5h-5M21 12a9 9 0 01-9 9 9.8 9.8 0 01-6.7-2.8L3 16M3 21v-5h5",
+  edit: "M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z",
+  heart: "M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 00-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 000-7.8z",
+};
+
+/* ------------------------------ helpers ------------------------------ */
+
+const asDate = (s) => new Date(`${s}T00:00:00`);
+const longDate = (s) => (s ? asDate(s).toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", year: "numeric" }) : "—");
+const rupees = (v) => {
+  if (v === null || v === undefined || v === "") return "";
+  const s = String(v).trim();
+  return s.startsWith("₹") ? s : `₹${s}`;
+};
+const modeIcon = (mode) => (/person/i.test(mode) ? I.pin : /audio|call|phone/i.test(mode) ? I.phone : I.video);
+
+// "Upcoming" / "Completed" / "Cancelled" (from status_badge) -> the key used for filters and colours
+function statusKey(badge) {
+  const s = String(badge || "").toLowerCase();
+  if (/complete|done|attended/.test(s)) return "completed";
+  if (/cancel|refund|reject|no.?show/.test(s)) return "cancelled";
+  if (/upcoming|confirm|booked|scheduled/.test(s)) return "upcoming";
+  return "other";
+}
+
+// One row of data.activities -> what the list shows
+function fromApi(a, i) {
+  return {
+    id: a.booking_id ?? `row-${i}`,
+    date: a.date_raw || "",
+    day: a.date_day || "",
+    num: a.date_num || "",
+    month: a.date_month || "",
+    monthYear: a.month_year || "Undated",
+    dateText: a.formatted_date || longDate(a.date_raw),
+    time: a.time_slot || "",
+    duration: a.duration_text || "",
+    status: statusKey(a.status_badge),
+    statusLabel: a.status_badge || "",
+    verb: a.status_text || "Session with",
+    // next_session sends "Dr. Vasanth K" but activities[] sends "Vasanth K": show both the same way
+    therapist: a.therapist_name ? (/^dr\.?\s/i.test(a.therapist_name) ? a.therapist_name : `Dr. ${a.therapist_name}`) : "Your therapist",
+    specialty: a.therapist_specialty || "",
+    mode: a.mode || "",
+    amount: a.amount,
+    paid: String(a.payment_status || "").toLowerCase() === "paid",
+  };
+}
+
+const STATUS = {
+  completed: { pill: "bg-emerald-50 text-emerald-700 ring-emerald-100", dot: "bg-emerald-500" },
+  upcoming: { pill: "bg-sky-50 text-sky-700 ring-sky-100", dot: "bg-sky-500" },
+  cancelled: { pill: "bg-rose-50 text-rose-700 ring-rose-100", dot: "bg-rose-400" },
+  other: { pill: "bg-slate-100 text-slate-600 ring-slate-200", dot: "bg-slate-400" },
+};
+
+const FILTERS = [
+  { id: "all", label: "All" },
+  { id: "upcoming", label: "Upcoming" },
+  { id: "completed", label: "Completed" },
+  { id: "drafts", label: "Drafts" },
+  { id: "cancelled", label: "Cancelled" },
+];
+
+const ago = (iso) => {
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (!Number.isFinite(m) || m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} hr${h > 1 ? "s" : ""} ago`;
+  const d = Math.round(h / 24);
+  return `${d} day${d > 1 ? "s" : ""} ago`;
+};
+
+/* ------------------------------ pieces ------------------------------ */
+
+function Card({ title, action, children, className = "" }) {
+  return (
+    <section className={`min-w-0 rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-6 ${className}`}>
+      {(title || action) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          {title && <h2 className="text-lg font-bold tracking-tight text-slate-900">{title}</h2>}
+          {action}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+function Stat({ label, value, hint, icon }) {
+  return (
+    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium text-slate-500">{label}</p>
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-teal-50 text-teal-700">
+          <Icon d={icon} className="h-4 w-4" />
+        </span>
+      </div>
+      <p className="mt-2 text-3xl font-bold tracking-tight tabular-nums text-slate-900">{value}</p>
+      {hint && <p className="mt-0.5 text-xs text-slate-400">{hint}</p>}
+    </div>
+  );
+}
+
+function DateTile({ a }) {
+  const muted = a.status === "cancelled";
+  return (
+    <span
+      className={`flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-2xl ring-1 ${
+        muted ? "bg-slate-50 text-slate-400 ring-slate-200" : "bg-teal-50 text-teal-800 ring-teal-100"
+      }`}
+    >
+      <span className="text-[11px] font-semibold">{a.day}</span>
+      <span className="text-xl font-bold leading-none tabular-nums">{a.num || "—"}</span>
+      <span className="text-[11px] font-semibold">{a.month}</span>
+    </span>
+  );
+}
+
+function ActivityItem({ a }) {
+  const st = STATUS[a.status] || STATUS.other;
+  return (
+    <li className="flex gap-4 py-4">
+      <DateTile a={a} />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <div className="min-w-0">
+            <p className="text-sm text-slate-500">{a.verb}</p>
+            <p className={`truncate text-base font-bold text-slate-900 ${a.status === "cancelled" ? "line-through decoration-slate-300" : ""}`}>{a.therapist}</p>
+            {a.specialty && <p className="truncate text-sm text-slate-500">{a.specialty}</p>}
+          </div>
+          {a.statusLabel && (
+            <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${st.pill}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+              {a.statusLabel}
+            </span>
+          )}
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-slate-600">
+          <span className="inline-flex items-center gap-1.5">
+            <Icon d={I.calendar} className="h-4 w-4 text-slate-400" />
+            {a.dateText}
+          </span>
+          {a.time && (
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              <Icon d={I.clock} className="h-4 w-4 text-slate-400" />
+              {a.time}
+              {a.duration ? <span className="text-slate-400">· {a.duration}</span> : null}
+            </span>
+          )}
+          {a.mode && (
+            <span className="inline-flex items-center gap-1.5">
+              <Icon d={modeIcon(a.mode)} className="h-4 w-4 text-slate-400" />
+              {a.mode.replace("-", " ")}
+            </span>
+          )}
+          {rupees(a.amount) && (
+            <span className="font-semibold tabular-nums text-slate-800">
+              {rupees(a.amount)}
+              {a.paid && <span className="ml-1.5 text-xs font-medium text-emerald-700">Paid</span>}
+            </span>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+// A booking the patient filled in but didn't pay for. "Continue appointment" reopens the booking at the same step.
+function DraftItem({ dr, onDiscard }) {
+  const f = dr.form || {};
+  const bits = [f.session && `${f.session} session`, f.mode && f.mode.replace("-", " "), f.date && longDate(f.date), f.slot].filter(Boolean);
+  const pct = Math.round((((Number(dr.step) || 0) + 1) / STEP_LABELS.length) * 100);
+  return (
+    <li className="flex flex-wrap items-start gap-4 py-4">
+      <span className="grid h-16 w-14 shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-700 ring-1 ring-amber-100">
+        <Icon d={I.edit} className="h-5 w-5" />
+      </span>
+      <div className="min-w-0 flex-1 basis-56">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <div className="min-w-0">
+            <p className="text-sm text-slate-500">Unfinished booking with</p>
+            <p className="truncate text-base font-bold text-slate-900">{dr.therapist?.name || "Therapist"}</p>
+            {dr.therapist?.specialty && <p className="truncate text-sm text-slate-500">{dr.therapist.specialty}</p>}
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 ring-1 ring-amber-100">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            Draft
+          </span>
+        </div>
+        {bits.length > 0 && <p className="mt-2 text-sm text-slate-600">{bits.join(" · ")}</p>}
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <div className="h-1.5 w-32 overflow-hidden rounded-full bg-slate-100">
+            <div className="h-full rounded-full bg-amber-400" style={{ width: `${pct}%` }} />
+          </div>
+          <p className="text-xs text-slate-500">
+            Stopped at <b className="font-semibold text-slate-700">{STEP_LABELS[dr.step] || "the start"}</b> · saved {ago(dr.updatedAt)}
+          </p>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Link href={`/doctors?book=${encodeURIComponent(dr.therapist?.id)}`} className="rounded-full bg-teal-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-800">
+            Continue appointment
+          </Link>
+          <button onClick={onDiscard} className="rounded-full px-4 py-2 text-sm font-semibold text-slate-500 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-rose-600">
+            Discard
+          </button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div className="mx-auto max-w-6xl animate-pulse space-y-5 px-4 py-8 sm:px-6">
+      <div className="h-9 w-72 rounded-xl bg-slate-200/70" />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-28 rounded-2xl bg-slate-200/70" />
+        ))}
+      </div>
+      <div className="grid gap-5 lg:grid-cols-3">
+        <div className="h-96 rounded-3xl bg-slate-200/70 lg:col-span-2" />
+        <div className="h-64 rounded-3xl bg-slate-200/70" />
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------ page ------------------------------ */
+
+export default function ActivitiesPage() {
+  const { ready, isLoggedIn, user, openLogin, authFetch, saveProfile } = useAuth();
+  const [editing, setEditing] = useState(false);
+  const [data, setData] = useState(null); // data from GET /patient/activities
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [filter, setFilter] = useState("all");
+  const [localDrafts, setLocalDrafts] = useState([]);
+  const [serverRow, setServerRow] = useState(null);
+  const [draftTick, setDraftTick] = useState(0);
+
+  // Resolves { data, serverDraft } or { error }, or null when the login popup took over.
+  const fetchAll = useCallback(async () => {
+    try {
+      const [act, dr] = await Promise.all([authFetch(ACTIVITIES_PATH), authFetch(DRAFT_PATH).catch(() => null)]);
+      return { data: act?.data || {}, serverDraft: dr?.data || null };
+    } catch (e) {
+      if (/log in/i.test(e?.message || "")) return null; // the login popup is already open
+      return { error: e?.message || "Couldn't load your activities." };
+    }
+  }, [authFetch]);
+
+  const apply = (r) => {
+    if (!r) return;
+    if (r.error) {
+      setError(r.error);
+      return;
+    }
+    setError("");
+    setData(r.data);
+    setServerRow(r.serverDraft);
+  };
+
+  useEffect(() => {
+    if (!ready || !isLoggedIn) return;
+    let cancelled = false;
+    fetchAll().then((r) => !cancelled && apply(r));
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, isLoggedIn, fetchAll]);
+
+  // drafts saved in this browser; refresh whenever the booking popup saves or one is discarded
+  useEffect(() => {
+    if (!ready || !isLoggedIn) return;
+    const sync = () => {
+      setLocalDrafts(listDrafts(user));
+      setDraftTick((n) => n + 1);
+    };
+    const t = setTimeout(sync, 0);
+    const off = onDraftsChange(sync);
+    return () => {
+      clearTimeout(t);
+      off();
+    };
+  }, [ready, isLoggedIn, user]);
+
+  const load = () => {
+    setLoading(true);
+    fetchAll()
+      .then(apply)
+      .finally(() => setLoading(false));
+  };
+
+  const drafts = useMemo(
+    () => mergeDrafts(localDrafts, draftFromServer(serverRow)),
+    // draftTick: re-read after "Discard" hides a server draft
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [localDrafts, serverRow, draftTick]
+  );
+
+  const items = useMemo(() => (Array.isArray(data?.activities) ? data.activities.map(fromApi) : []), [data]);
+
+  const grouped = useMemo(() => {
+    if (filter === "drafts") return [];
+    const list = items.filter((a) => filter === "all" || a.status === filter);
+    // upcoming first (soonest first), then everything else by month (latest first)
+    const up = list.filter((a) => a.status === "upcoming").sort((a, b) => a.date.localeCompare(b.date));
+    const past = list.filter((a) => a.status !== "upcoming").sort((a, b) => b.date.localeCompare(a.date));
+    const groups = [];
+    if (up.length) groups.push({ key: "Coming up", rows: up });
+    past.forEach((a) => {
+      const g = groups.find((x) => x.key === a.monthYear);
+      if (g) g.rows.push(a);
+      else groups.push({ key: a.monthYear, rows: [a] });
+    });
+    return groups;
+  }, [items, filter]);
+
+  const header = data?.header || {};
+  const st = data?.stats || {};
+  const next = data?.next_session || null;
+  const month = data?.this_month || {};
+  const profile = data?.profile || {};
+  const draftTotal = Math.max(Number(st.drafts?.total) || 0, drafts.length);
+  const profileName = profile.name || user?.name || "";
+  const profilePhone = profile.phone || user?.phone || "";
+  const showDrafts = (filter === "all" || filter === "drafts") && drafts.length > 0;
+
+  return (
+    <div className="min-h-screen bg-[#f6f9f8] pb-12 pt-24 text-slate-900">
+      {!ready ? (
+        <Skeleton />
+      ) : !isLoggedIn ? (
+        <main className="mx-auto grid max-w-6xl place-items-center px-4 py-16">
+          <div className="w-full max-w-md rounded-3xl border border-slate-200/80 bg-white p-8 text-center">
+            <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-teal-50 text-teal-700">
+              <Icon d={I.calendar} className="h-7 w-7" />
+            </span>
+            <h1 className="mt-5 text-2xl font-bold tracking-tight">Your sessions and bookings</h1>
+            <p className="mt-2 text-slate-500">Log in with your mobile number to see the sessions you&apos;ve completed and the ones coming up.</p>
+            <button onClick={() => openLogin()} className="mt-6 w-full rounded-xl bg-teal-700 py-3 text-sm font-semibold text-white transition hover:bg-teal-800">
+              Log in with OTP
+            </button>
+          </div>
+        </main>
+      ) : !data && error ? (
+        <main className="mx-auto grid max-w-6xl place-items-center px-4 py-16">
+          <div className="w-full max-w-md rounded-3xl border border-slate-200/80 bg-white p-8 text-center">
+            <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-rose-50 text-rose-500">
+              <Icon d={I.alert} className="h-5 w-5" />
+            </span>
+            <p className="mt-4 font-semibold text-slate-900">We couldn&apos;t load your activities</p>
+            <p className="mt-1 text-sm text-slate-500">{error}</p>
+            <button onClick={load} disabled={loading} className="mt-5 rounded-full bg-teal-700 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60">
+              {loading ? "Trying…" : "Try again"}
+            </button>
+          </div>
+        </main>
+      ) : !data ? (
+        <Skeleton />
+      ) : (
+        <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+          {/* Greeting */}
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{header.title || "Your activities"}</h1>
+              {header.subtitle && <p className="mt-1 text-slate-500">{header.subtitle}</p>}
+            </div>
+            <button
+              onClick={load}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 disabled:opacity-60"
+            >
+              <Icon d={I.refresh} className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
+          </div>
+
+          {error && (
+            <p className="flex items-center gap-2 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-100">
+              <Icon d={I.alert} className="h-4 w-4 shrink-0" />
+              {error}
+            </p>
+          )}
+
+          {/* Stats */}
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <Stat label="Sessions completed" value={st.sessions_completed?.total ?? 0} hint={st.sessions_completed?.this_month_text} icon={I.check} />
+            <Stat label="Upcoming" value={st.upcoming?.total ?? 0} hint={st.upcoming?.next_text || "Nothing booked"} icon={I.calendar} />
+            <Stat label="Time in therapy" value={st.time_in_therapy?.hours_text || "0 h"} hint={st.time_in_therapy?.minutes_text} icon={I.clock} />
+            <Stat label="Drafts" value={draftTotal} hint={draftTotal ? "Waiting for payment" : st.drafts?.text || "No unfinished bookings"} icon={I.edit} />
+          </div>
+
+          <div className="grid items-start gap-6 lg:grid-cols-3">
+            {/* Activity list */}
+            <Card
+              className="order-2 lg:order-none lg:col-span-2"
+              title="Session activity"
+              action={
+                <div className="flex max-w-full gap-1 overflow-x-auto rounded-full bg-slate-100 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {FILTERS.map((f) => (
+                    <button
+                      key={f.id}
+                      onClick={() => setFilter(f.id)}
+                      className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold transition ${
+                        filter === f.id ? "bg-white text-teal-700 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                      }`}
+                    >
+                      {f.label}
+                      {f.id === "drafts" && drafts.length > 0 && <span className="ml-1 text-xs tabular-nums text-amber-600">{drafts.length}</span>}
+                    </button>
+                  ))}
+                </div>
+              }
+            >
+              {showDrafts && (
+                <div className="mb-2">
+                  <p className="py-2 text-sm font-semibold text-amber-700">Drafts: finish and pay to confirm the slot</p>
+                  <ul className="divide-y divide-slate-100">
+                    {drafts.map((dr) => (
+                      <DraftItem key={dr.therapist?.id} dr={dr} onDiscard={() => dismissDraft(user, dr.therapist?.id, dr.serverId)} />
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {grouped.length === 0 && !showDrafts ? (
+                <div className="grid place-items-center py-14 text-center">
+                  <span className="grid h-12 w-12 place-items-center rounded-2xl bg-slate-100 text-slate-400">
+                    <Icon d={I.calendar} className="h-6 w-6" />
+                  </span>
+                  <p className="mt-3 font-semibold text-slate-800">{filter === "drafts" ? "No unfinished bookings" : `No ${filter === "all" ? "" : `${filter} `}sessions yet`}</p>
+                  <Link href="/doctors" className="mt-1 text-sm font-semibold text-teal-700 hover:underline">
+                    Book a session
+                  </Link>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {grouped.map((g) => (
+                    <div key={g.key}>
+                      <p className="py-2 text-sm font-semibold text-slate-500">{g.key}</p>
+                      <ul className="divide-y divide-slate-100">
+                        {g.rows.map((a) => (
+                          <ActivityItem key={a.id} a={a} />
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+
+            {/* Right column (on phones its cards join the main column: next session first, the rest after the list) */}
+            <div className="contents lg:block lg:space-y-6">
+              <section className="order-1 rounded-3xl bg-teal-700 p-6 text-white lg:order-none">
+                <p className="text-sm font-semibold text-teal-100">Next session</p>
+                {next ? (
+                  <>
+                    <p className="mt-2 text-2xl font-bold leading-tight">{next.therapist_name}</p>
+                    {next.specialty && <p className="text-sm text-teal-100">{next.specialty}</p>}
+                    <div className="mt-4 space-y-1.5 text-sm">
+                      {next.date_text && (
+                        <p className="flex items-center gap-2">
+                          <Icon d={I.calendar} className="h-4 w-4 shrink-0 text-teal-200" />
+                          {next.date_text}
+                        </p>
+                      )}
+                      {next.time_slot && (
+                        <p className="flex items-center gap-2 tabular-nums">
+                          <Icon d={I.clock} className="h-4 w-4 shrink-0 text-teal-200" />
+                          {next.time_slot}
+                        </p>
+                      )}
+                      {next.mode && (
+                        <p className="flex items-center gap-2">
+                          <Icon d={modeIcon(next.mode)} className="h-4 w-4 shrink-0 text-teal-200" />
+                          {next.mode}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="mt-2 text-xl font-bold">Nothing booked yet</p>
+                    <Link href="/doctors" className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-teal-800 transition hover:bg-teal-50">
+                      Book a session <Icon d={I.arrow} className="h-4 w-4" />
+                    </Link>
+                  </>
+                )}
+              </section>
+
+              <Card title="This month" className="order-3 lg:order-none">
+                <dl className="grid grid-cols-2 gap-4">
+                  <div>
+                    <dt className="text-sm text-slate-500">Sessions done</dt>
+                    <dd className="text-2xl font-bold tabular-nums">{month.sessions_done ?? 0}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-slate-500">Minutes</dt>
+                    <dd className="text-2xl font-bold tabular-nums">{month.minutes ?? 0}</dd>
+                  </div>
+                </dl>
+                <p className="mt-4 flex items-start gap-2 rounded-2xl bg-slate-50 p-3 text-sm text-slate-600">
+                  <Icon d={I.heart} className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" />
+                  Regular sessions help progress stick. Keep going at your own pace.
+                </p>
+              </Card>
+
+              <Card
+                className="order-4 lg:order-none"
+                title="Your profile"
+                action={
+                  <button onClick={() => setEditing(true)} className="text-sm font-semibold text-teal-700 hover:underline">
+                    Edit
+                  </button>
+                }
+              >
+                <div className="flex items-center gap-3">
+                  <Avatar user={{ ...user, name: profileName }} size="md" />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-slate-900">{profileName || "Add your name"}</p>
+                    {profilePhone && <p className="truncate text-sm tabular-nums text-slate-500">+{String(profilePhone).replace(/^\+/, "")}</p>}
+                    {user?.email && <p className="truncate text-sm text-slate-500">{user.email}</p>}
+                  </div>
+                </div>
+              </Card>
+            </div>
+          </div>
+        </main>
+      )}
+
+      {editing && <ProfileEditor user={user} onSave={saveProfile} onClose={() => setEditing(false)} />}
+    </div>
+  );
+}
