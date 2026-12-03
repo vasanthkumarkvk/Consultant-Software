@@ -158,11 +158,11 @@ export default function AboutPage() {
             ))}
           </div>
         </div>
-        {stories.placeholder && (
+        {/* {stories.placeholder && (
           <p className="mt-8 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-amber-100">
             Placeholder stories. Replace them with real patient feedback in src/data/about.js, then set placeholder to false to hide this note.
           </p>
-        )}
+        )} */}
       </section>
 
       {/* FAQ */}

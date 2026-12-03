@@ -2,16 +2,18 @@
 
 // src/app/activities/page.js
 // URL: /activities  ("Activities" in the menu, for patients after the OTP login)
-// Everything the patient has done: completed sessions (who with, when), upcoming sessions,
-// cancelled ones, and DRAFTS (bookings they filled in but didn't pay for yet).
+// Everything the patient has done: completed sessions, upcoming sessions, cancelled ones,
+// and DRAFTS (bookings they filled in but didn't pay for yet).
+// Every booking shows its reference (BKG-...) in bold with a Copy button.
+// Click a booking to open the full details popup.
 //
 // Data:
 //   GET {API}/patient/activities    -> header, stats, next_session, this_month, profile, activities[]
 //   GET {API}/patient/booking/draft -> the latest unpaid booking (shown under Drafts)
 //   + drafts saved in this browser by the booking popup (src/lib/bookingDrafts.js)
-// Both calls send the Bearer token from the OTP login.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import Icon from "@/components/ui/Icon";
 import { useAuth } from "@/components/layout/DockNav";
@@ -30,10 +32,15 @@ const I = {
   pin: "M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11zM12 12a2 2 0 100-4 2 2 0 000 4z",
   close: "M6 6l12 12M18 6L6 18",
   arrow: "M5 12h14M13 6l6 6-6 6",
+  next: "M9 6l6 6-6 6",
   alert: "M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z",
   refresh: "M3 12a9 9 0 019-9 9.8 9.8 0 016.7 2.8L21 8M21 3v5h-5M21 12a9 9 0 01-9 9 9.8 9.8 0 01-6.7-2.8L3 16M3 21v-5h5",
   edit: "M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z",
   heart: "M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 00-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 000-7.8z",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  user: "M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z",
+  card: "M3 6a2 2 0 012-2h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6zM3 10h18",
+  help: "M12 21a9 9 0 100-18 9 9 0 000 18zM9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1-1.5 2M12 17h.01",
 };
 
 /* ------------------------------ helpers ------------------------------ */
@@ -45,7 +52,18 @@ const rupees = (v) => {
   const s = String(v).trim();
   return s.startsWith("₹") ? s : `₹${s}`;
 };
+const cap = (s) => String(s || "").replace(/^\w/, (c) => c.toUpperCase());
 const modeIcon = (mode) => (/person/i.test(mode) ? I.pin : /audio|call|phone/i.test(mode) ? I.phone : I.video);
+
+// "Today" / "Tomorrow" / "In 3 days" / "2 days ago" from a YYYY-MM-DD date
+function whenText(dateRaw) {
+  if (!dateRaw) return "";
+  const a = new Date();
+  a.setHours(0, 0, 0, 0);
+  const n = Math.round((asDate(dateRaw) - a) / 86400000);
+  if (Number.isNaN(n)) return "";
+  return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n > 1 ? `In ${n} days` : n === -1 ? "Yesterday" : `${-n} days ago`;
+}
 
 // "Upcoming" / "Completed" / "Cancelled" (from status_badge) -> the key used for filters and colours
 function statusKey(badge) {
@@ -56,16 +74,26 @@ function statusKey(badge) {
   return "other";
 }
 
-// One row of data.activities -> what the list shows
+// The reference to show: BKG-20261203-XYRV, or #18 if the API didn't send one
+const refOf = (a) => {
+  const code = a?.booking_reference || a?.booking_ref || a?.reference;
+  if (code) return String(code);
+  return a?.booking_id != null ? `#${a.booking_id}` : "";
+};
+
+// One row of data.activities -> what the list and the popup show
 function fromApi(a, i) {
   return {
     id: a.booking_id ?? `row-${i}`,
+    bookingId: a.booking_id,
+    ref: refOf(a),
     date: a.date_raw || "",
     day: a.date_day || "",
     num: a.date_num || "",
     month: a.date_month || "",
     monthYear: a.month_year || "Undated",
     dateText: a.formatted_date || longDate(a.date_raw),
+    when: whenText(a.date_raw),
     time: a.time_slot || "",
     duration: a.duration_text || "",
     status: statusKey(a.status_badge),
@@ -75,7 +103,9 @@ function fromApi(a, i) {
     therapist: a.therapist_name ? (/^dr\.?\s/i.test(a.therapist_name) ? a.therapist_name : `Dr. ${a.therapist_name}`) : "Your therapist",
     specialty: a.therapist_specialty || "",
     mode: a.mode || "",
+    sessionType: a.session_type || "",
     amount: a.amount,
+    payStatus: String(a.payment_status || "").toLowerCase(),
     paid: String(a.payment_status || "").toLowerCase() === "paid",
   };
 }
@@ -105,7 +135,80 @@ const ago = (iso) => {
   return `${d} day${d > 1 ? "s" : ""} ago`;
 };
 
+// Copies text to the clipboard (falls back to a hidden textarea when the clipboard API is blocked)
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
 /* ------------------------------ pieces ------------------------------ */
+
+// Bold booking reference + Copy button. `light` is for dark (teal) backgrounds.
+// Clicking Copy never opens the popup behind it.
+function RefChip({ code, light = false, size = "sm" }) {
+  const [done, setDone] = useState(false);
+  const value = String(code || "").trim();
+  if (!value) return null;
+
+  const onCopy = async (ev) => {
+    ev.stopPropagation();
+    ev.preventDefault();
+    if (await copyText(value)) {
+      setDone(true);
+      setTimeout(() => setDone(false), 1500);
+    }
+  };
+
+  return (
+    <span className="inline-flex max-w-full flex-wrap items-center gap-2">
+      <span className={`break-all font-mono font-extrabold tracking-wide ${size === "lg" ? "text-lg" : "text-[13px]"} ${light ? "text-white" : "text-slate-900"}`}>{value}</span>
+      <button
+        type="button"
+        onClick={onCopy}
+        aria-label={done ? "Copied" : `Copy booking reference ${value}`}
+        className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 transition ${
+          done
+            ? light
+              ? "bg-white text-teal-800 ring-white"
+              : "bg-emerald-50 text-emerald-700 ring-emerald-200"
+            : light
+            ? "text-white ring-white/50 hover:bg-white/15"
+            : "text-teal-700 ring-teal-200 hover:bg-teal-50"
+        }`}
+      >
+        <Icon d={done ? I.check : I.copy} className="h-3 w-3" />
+        {done ? "Copied" : "Copy"}
+      </button>
+    </span>
+  );
+}
+
+function StatusPill({ a }) {
+  const st = STATUS[a.status] || STATUS.other;
+  if (!a.statusLabel) return null;
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${st.pill}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+      {a.statusLabel}
+    </span>
+  );
+}
 
 function Card({ title, action, children, className = "" }) {
   return (
@@ -140,8 +243,8 @@ function DateTile({ a }) {
   const muted = a.status === "cancelled";
   return (
     <span
-      className={`flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-2xl ring-1 ${
-        muted ? "bg-slate-50 text-slate-400 ring-slate-200" : "bg-teal-50 text-teal-800 ring-teal-100"
+      className={`flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-2xl ring-1 transition ${
+        muted ? "bg-slate-50 text-slate-400 ring-slate-200" : "bg-teal-50 text-teal-800 ring-teal-100 group-hover:bg-teal-700 group-hover:text-white group-hover:ring-teal-700"
       }`}
     >
       <span className="text-[11px] font-semibold">{a.day}</span>
@@ -151,49 +254,72 @@ function DateTile({ a }) {
   );
 }
 
-function ActivityItem({ a }) {
-  const st = STATUS[a.status] || STATUS.other;
+// A clickable session row. It is a div (not a button) because it contains the Copy button.
+function ActivityItem({ a, onOpen }) {
   return (
-    <li className="flex gap-4 py-4">
-      <DateTile a={a} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-          <div className="min-w-0">
-            <p className="text-sm text-slate-500">{a.verb}</p>
-            <p className={`truncate text-base font-bold text-slate-900 ${a.status === "cancelled" ? "line-through decoration-slate-300" : ""}`}>{a.therapist}</p>
-            {a.specialty && <p className="truncate text-sm text-slate-500">{a.specialty}</p>}
+    <li>
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => onOpen(a)}
+        onKeyDown={(ev) => {
+          if (ev.target !== ev.currentTarget) return;
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            onOpen(a);
+          }
+        }}
+        aria-label={`View details of booking ${a.ref} with ${a.therapist}`}
+        className="group -mx-2 flex cursor-pointer gap-4 rounded-2xl px-2 py-4 transition hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+      >
+        <DateTile a={a} />
+        <div className="min-w-0 flex-1">
+          {/* booking reference: bold + copyable */}
+          {a.ref && (
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Booking ID</span>
+              <RefChip code={a.ref} />
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <div className="min-w-0">
+              <p className="text-sm text-slate-500">{a.verb}</p>
+              <p className={`truncate text-base font-bold text-slate-900 group-hover:text-teal-700 ${a.status === "cancelled" ? "line-through decoration-slate-300" : ""}`}>{a.therapist}</p>
+              {a.specialty && <p className="truncate text-sm text-slate-500">{a.specialty}</p>}
+            </div>
+            <StatusPill a={a} />
           </div>
-          {a.statusLabel && (
-            <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${st.pill}`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
-              {a.statusLabel}
-            </span>
-          )}
-        </div>
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-slate-600">
-          <span className="inline-flex items-center gap-1.5">
-            <Icon d={I.calendar} className="h-4 w-4 text-slate-400" />
-            {a.dateText}
-          </span>
-          {a.time && (
-            <span className="inline-flex items-center gap-1.5 tabular-nums">
-              <Icon d={I.clock} className="h-4 w-4 text-slate-400" />
-              {a.time}
-              {a.duration ? <span className="text-slate-400">· {a.duration}</span> : null}
-            </span>
-          )}
-          {a.mode && (
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-slate-600">
             <span className="inline-flex items-center gap-1.5">
-              <Icon d={modeIcon(a.mode)} className="h-4 w-4 text-slate-400" />
-              {a.mode.replace("-", " ")}
+              <Icon d={I.calendar} className="h-4 w-4 text-slate-400" />
+              {a.dateText}
             </span>
-          )}
-          {rupees(a.amount) && (
-            <span className="font-semibold tabular-nums text-slate-800">
-              {rupees(a.amount)}
-              {a.paid && <span className="ml-1.5 text-xs font-medium text-emerald-700">Paid</span>}
-            </span>
-          )}
+            {a.time && (
+              <span className="inline-flex items-center gap-1.5 tabular-nums">
+                <Icon d={I.clock} className="h-4 w-4 text-slate-400" />
+                {a.time}
+                {a.duration ? <span className="text-slate-400">· {a.duration}</span> : null}
+              </span>
+            )}
+            {a.mode && (
+              <span className="inline-flex items-center gap-1.5">
+                <Icon d={modeIcon(a.mode)} className="h-4 w-4 text-slate-400" />
+                {a.mode.replace("-", " ")}
+              </span>
+            )}
+            {rupees(a.amount) && (
+              <span className="font-semibold tabular-nums text-slate-800">
+                {rupees(a.amount)}
+                {a.paid && <span className="ml-1.5 text-xs font-medium text-emerald-700">Paid</span>}
+              </span>
+            )}
+          </div>
+
+          <p className="mt-2.5 inline-flex items-center gap-1 text-xs font-semibold text-teal-700">
+            View details <Icon d={I.next} className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+          </p>
         </div>
       </div>
     </li>
@@ -244,6 +370,134 @@ function DraftItem({ dr, onDiscard }) {
   );
 }
 
+/* ------------------------------ details popup ------------------------------ */
+
+function Row({ icon, label, children }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-3">
+      <dt className="flex shrink-0 items-center gap-2 text-sm text-slate-500">
+        {icon && <Icon d={icon} className="h-4 w-4 text-slate-400" />}
+        {label}
+      </dt>
+      <dd className="min-w-0 text-right text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  );
+}
+
+function BookingDetails({ a, onClose }) {
+  useEffect(() => {
+    const onKey = (ev) => ev.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+
+  const payTone =
+    a.payStatus === "paid"
+      ? "bg-emerald-50 text-emerald-700 ring-emerald-100"
+      : a.payStatus === "refunded"
+      ? "bg-amber-50 text-amber-700 ring-amber-100"
+      : a.payStatus === "failed"
+      ? "bg-rose-50 text-rose-700 ring-rose-100"
+      : "bg-slate-100 text-slate-600 ring-slate-200";
+
+  return createPortal(
+    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(ev) => ev.target === ev.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label="Booking details" className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-lg sm:rounded-3xl">
+        {/* header */}
+        <div className="flex items-start justify-between gap-4 bg-teal-700 px-6 py-5 text-white">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-teal-100">Booking reference</p>
+            <div className="mt-1.5">
+              <RefChip code={a.ref} light size="lg" />
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <StatusPill a={a} />
+              {a.when && <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold text-white ring-1 ring-white/25">{a.when}</span>}
+            </div>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-1.5 text-teal-100 transition hover:bg-white/15 hover:text-white">
+            <Icon d={I.close} className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* body */}
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
+          {/* therapist */}
+          <section className="flex items-center gap-3 rounded-2xl bg-slate-50 p-4">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-teal-100 text-teal-800">
+              <Icon d={I.user} className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-400">Your therapist</p>
+              <p className="truncate text-base font-bold text-slate-900">{a.therapist}</p>
+              {a.specialty && <p className="truncate text-sm text-slate-500">{a.specialty}</p>}
+            </div>
+          </section>
+
+          {/* session */}
+          <section>
+            <h3 className="text-sm font-bold text-slate-900">Session</h3>
+            <dl className="mt-1 divide-y divide-slate-100">
+              <Row icon={I.calendar} label="Date">
+                {a.dateText}
+              </Row>
+              <Row icon={I.clock} label="Time">
+                <span className="tabular-nums">{a.time || "—"}</span>
+              </Row>
+              {a.duration && (
+                <Row label="Duration">{a.duration}</Row>
+              )}
+              {a.mode && (
+                <Row icon={modeIcon(a.mode)} label="Mode">
+                  {a.mode.replace("-", " ")} session
+                </Row>
+              )}
+              {a.sessionType && <Row label="Session type">{cap(a.sessionType)}</Row>}
+            </dl>
+          </section>
+
+          {/* payment */}
+          <section>
+            <h3 className="text-sm font-bold text-slate-900">Payment</h3>
+            <dl className="mt-1 divide-y divide-slate-100">
+              <Row icon={I.card} label="Amount">
+                {rupees(a.amount) || "—"}
+              </Row>
+              <Row label="Payment status">
+                <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${payTone}`}>{cap(a.payStatus) || "—"}</span>
+              </Row>
+              <Row label="Booking reference">
+                <RefChip code={a.ref} />
+              </Row>
+            </dl>
+          </section>
+
+          <p className="flex items-start gap-2 rounded-2xl bg-teal-50 p-3 text-sm text-teal-900">
+            <Icon d={I.help} className="mt-0.5 h-4 w-4 shrink-0" />
+            Need to change or cancel this session? Contact support and share the booking reference above.
+          </p>
+        </div>
+
+        {/* footer */}
+        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-6 py-4">
+          <Link href="/support" className="rounded-full px-5 py-2.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50">
+            Contact support
+          </Link>
+          <button type="button" onClick={onClose} className="rounded-full bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700">
+            Done
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 function Skeleton() {
   return (
     <div className="mx-auto max-w-6xl animate-pulse space-y-5 px-4 py-8 sm:px-6">
@@ -273,6 +527,7 @@ export default function ActivitiesPage() {
   const [localDrafts, setLocalDrafts] = useState([]);
   const [serverRow, setServerRow] = useState(null);
   const [draftTick, setDraftTick] = useState(0);
+  const [openBooking, setOpenBooking] = useState(null); // the booking shown in the details popup
 
   // Resolves { data, serverDraft } or { error }, or null when the login popup took over.
   const fetchAll = useCallback(async () => {
@@ -335,6 +590,13 @@ export default function ActivitiesPage() {
   );
 
   const items = useMemo(() => (Array.isArray(data?.activities) ? data.activities.map(fromApi) : []), [data]);
+
+  // the soonest upcoming booking: its reference and details go on the "Next session" card
+  // (next_session from the API has no reference of its own)
+  const nextBooking = useMemo(() => {
+    const up = items.filter((a) => a.status === "upcoming").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+    return up[0] || null;
+  }, [items]);
 
   const grouped = useMemo(() => {
     if (filter === "drafts") return [];
@@ -477,7 +739,7 @@ export default function ActivitiesPage() {
                       <p className="py-2 text-sm font-semibold text-slate-500">{g.key}</p>
                       <ul className="divide-y divide-slate-100">
                         {g.rows.map((a) => (
-                          <ActivityItem key={a.id} a={a} />
+                          <ActivityItem key={a.id} a={a} onOpen={setOpenBooking} />
                         ))}
                       </ul>
                     </div>
@@ -514,6 +776,20 @@ export default function ActivitiesPage() {
                         </p>
                       )}
                     </div>
+
+                    {nextBooking?.ref && (
+                      <div className="mt-4 border-t border-white/20 pt-4">
+                        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-teal-100">Booking ID</p>
+                        <RefChip code={nextBooking.ref} light />
+                        <button
+                          type="button"
+                          onClick={() => setOpenBooking(nextBooking)}
+                          className="mt-3 inline-flex items-center gap-1 rounded-full bg-white px-4 py-2 text-xs font-bold text-teal-800 transition hover:bg-teal-50"
+                        >
+                          View details <Icon d={I.next} className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <>
@@ -557,6 +833,7 @@ export default function ActivitiesPage() {
                     <p className="truncate font-semibold text-slate-900">{profileName || "Add your name"}</p>
                     {profilePhone && <p className="truncate text-sm tabular-nums text-slate-500">+{String(profilePhone).replace(/^\+/, "")}</p>}
                     {user?.email && <p className="truncate text-sm text-slate-500">{user.email}</p>}
+                    {(user?.city || user?.state) && <p className="truncate text-sm text-slate-500">{[user.city, user.state].filter(Boolean).join(", ")}</p>}
                   </div>
                 </div>
               </Card>
@@ -565,6 +842,7 @@ export default function ActivitiesPage() {
         </main>
       )}
 
+      {openBooking && <BookingDetails a={openBooking} onClose={() => setOpenBooking(null)} />}
       {editing && <ProfileEditor user={user} onSave={saveProfile} onClose={() => setEditing(false)} />}
     </div>
   );
