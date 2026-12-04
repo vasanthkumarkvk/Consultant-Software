@@ -10,6 +10,7 @@ const NAV = [
   { href: "/admin/patients", label: "Patients", icon: "users" },
   { href: "/admin/doctors", label: "Doctors", icon: "stethoscope" },
   { href: "/admin/payments", label: "Payments", icon: "rupee" },
+  { href: "/admin/refunds", label: "Refund Desk", icon: "refund" },
   { href: "/admin/support", label: "Support", icon: "chat" },
   { href: "/admin/reports", label: "Reports", icon: "chart" },
 ];
@@ -220,6 +221,8 @@ function Icon({ name }) {
       return (<svg {...p}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>);
     case "menu":
       return (<svg {...p}><path d="M3 6h18M3 12h18M3 18h18" /></svg>);
+      case "refund":
+  return (<svg {...p}><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 8v8M9.5 10.5h5M9.5 13.5h5" /></svg>);
     case "search":
       return (<svg {...p} width={16} height={16}><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>);
     case "bell":
