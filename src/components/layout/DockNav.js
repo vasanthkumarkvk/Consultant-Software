@@ -17,7 +17,7 @@ import { content, navItems } from "@/data/site";
 /* ================================================================== */
 /* AUTH (built into this file, no provider or context file needed)     */
 /* ================================================================== */
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "https://api.crazystory.in/api";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
 
 // verify-otp is confirmed from your Postman call.
 // Change send-otp if your backend route is different.

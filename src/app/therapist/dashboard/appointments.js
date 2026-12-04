@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.crazystory.in/api";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
 const TOKEN_KEY = "therapist_token";
 const LIST_PATH = "/therapist/booked-patients";
 const statusPath = (id) => `/therapist/bookings/${id}/status`;
