@@ -5,11 +5,13 @@
 // Everything the patient has done: completed sessions, upcoming sessions, cancelled ones,
 // and DRAFTS (bookings they filled in but didn't pay for yet).
 // Every booking shows its reference (BKG-...) in bold with a Copy button.
-// Click a booking to open the full details popup.
+// Click a booking to open the details popup. Upcoming bookings can be CANCELLED from there
+// (or straight from the list): pick a reason -> confirm -> done.
 //
 // Data:
-//   GET {API}/patient/activities    -> header, stats, next_session, this_month, profile, activities[]
-//   GET {API}/patient/booking/draft -> the latest unpaid booking (shown under Drafts)
+//   GET  {API}/patient/activities                -> header, stats, next_session, this_month, profile, activities[]
+//   GET  {API}/patient/booking/draft             -> the latest unpaid booking (shown under Drafts)
+//   POST {API}/patient/bookings/{id}/cancel      -> { reason, note }  (see cancelPath below)
 //   + drafts saved in this browser by the booking popup (src/lib/bookingDrafts.js)
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -20,8 +22,27 @@ import { useAuth } from "@/components/layout/DockNav";
 import { Avatar, ProfileEditor } from "@/components/layout/PatientProfile";
 import { listDrafts, onDraftsChange, dismissDraft, draftFromServer, mergeDrafts, STEP_LABELS } from "@/lib/bookingDrafts";
 
+/* ------------------------------ config ------------------------------ */
+
 const ACTIVITIES_PATH = "/patient/activities";
 const DRAFT_PATH = "/patient/booking/draft";
+const cancelPath = (id) => `/patient/bookings/${id}/cancel`;
+
+// A booking can be cancelled until this many hours before it starts (0 = until the session starts).
+// The backend must enforce the same rule: this only decides whether the button is shown.
+const CANCEL_CUTOFF_HOURS = 0;
+
+// TEMP: set to true to try the cancel screens before the backend route exists (nothing is sent).
+const SIMULATE_CANCEL = false;
+
+const CANCEL_REASONS = [
+  "I have a schedule conflict",
+  "I booked by mistake",
+  "I want a different date or time",
+  "I found another therapist",
+  "Health or personal reasons",
+  "Other",
+];
 
 const I = {
   check: "M5 13l4 4L19 7",
@@ -33,6 +54,7 @@ const I = {
   close: "M6 6l12 12M18 6L6 18",
   arrow: "M5 12h14M13 6l6 6-6 6",
   next: "M9 6l6 6-6 6",
+  back: "M15 6l-6 6 6 6",
   alert: "M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z",
   refresh: "M3 12a9 9 0 019-9 9.8 9.8 0 016.7 2.8L21 8M21 3v5h-5M21 12a9 9 0 01-9 9 9.8 9.8 0 01-6.7-2.8L3 16M3 21v-5h5",
   edit: "M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z",
@@ -41,6 +63,7 @@ const I = {
   user: "M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z",
   card: "M3 6a2 2 0 012-2h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6zM3 10h18",
   help: "M12 21a9 9 0 100-18 9 9 0 000 18zM9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1-1.5 2M12 17h.01",
+  ban: "M12 21a9 9 0 100-18 9 9 0 000 18zM5.6 5.6l12.8 12.8",
 };
 
 /* ------------------------------ helpers ------------------------------ */
@@ -54,6 +77,7 @@ const rupees = (v) => {
 };
 const cap = (s) => String(s || "").replace(/^\w/, (c) => c.toUpperCase());
 const modeIcon = (mode) => (/person/i.test(mode) ? I.pin : /audio|call|phone/i.test(mode) ? I.phone : I.video);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // "Today" / "Tomorrow" / "In 3 days" / "2 days ago" from a YYYY-MM-DD date
 function whenText(dateRaw) {
@@ -110,6 +134,38 @@ function fromApi(a, i) {
   };
 }
 
+// When does the session start? Reads the first clock time of "11:00 AM - 12:00 PM".
+// No readable time -> treated as the end of that day, so the patient isn't blocked by mistake.
+function startOf(a) {
+  if (!a.date) return null;
+  let mins = 23 * 60 + 59;
+  const m = String(a.time || "").match(/(\d{1,2})(?::(\d{2}))?\s*([AaPp][Mm])?/);
+  if (m && (m[2] || m[3])) {
+    let h = Number(m[1]);
+    const ap = m[3]?.toLowerCase();
+    if (ap === "pm" && h < 12) h += 12;
+    if (ap === "am" && h === 12) h = 0;
+    mins = h * 60 + Number(m[2] || 0);
+  }
+  const d = asDate(a.date);
+  d.setMinutes(mins);
+  return d.getTime();
+}
+
+// Can this booking be cancelled right now? { can, why } (why = message shown when it can't)
+function cancelState(a) {
+  if (a.status !== "upcoming" || a.bookingId == null) return { can: false, why: "" };
+  const start = startOf(a);
+  if (start == null || Date.now() < start - CANCEL_CUTOFF_HOURS * 3600000) return { can: true, why: "" };
+  return {
+    can: false,
+    why:
+      CANCEL_CUTOFF_HOURS > 0
+        ? `Sessions can only be cancelled up to ${CANCEL_CUTOFF_HOURS} hour${CANCEL_CUTOFF_HOURS > 1 ? "s" : ""} before they start.`
+        : "This session has already started, so it can't be cancelled online.",
+  };
+}
+
 const STATUS = {
   completed: { pill: "bg-emerald-50 text-emerald-700 ring-emerald-100", dot: "bg-emerald-500" },
   upcoming: { pill: "bg-sky-50 text-sky-700 ring-sky-100", dot: "bg-sky-500" },
@@ -157,9 +213,9 @@ async function copyText(text) {
   }
 }
 
-/* ------------------------------ pieces ------------------------------ */
+/* ------------------------------ small pieces ------------------------------ */
 
-// Bold booking reference + Copy button. `light` is for dark (teal) backgrounds.
+// Bold booking reference + Copy button. `light` is for dark (teal / rose) backgrounds.
 // Clicking Copy never opens the popup behind it.
 function RefChip({ code, light = false, size = "sm" }) {
   const [done, setDone] = useState(false);
@@ -254,8 +310,29 @@ function DateTile({ a }) {
   );
 }
 
-// A clickable session row. It is a div (not a button) because it contains the Copy button.
+function Skeleton() {
+  return (
+    <div className="mx-auto max-w-6xl animate-pulse space-y-5 px-4 py-8 sm:px-6">
+      <div className="h-9 w-72 rounded-xl bg-slate-200/70" />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-28 rounded-2xl bg-slate-200/70" />
+        ))}
+      </div>
+      <div className="grid gap-5 lg:grid-cols-3">
+        <div className="h-96 rounded-3xl bg-slate-200/70 lg:col-span-2" />
+        <div className="h-64 rounded-3xl bg-slate-200/70" />
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------ list rows ------------------------------ */
+
+// A clickable session row. It is a div (not a button) because it contains the Copy / Cancel buttons.
+// onOpen(a) opens the details; onOpen(a, "cancel") opens straight on the cancel screen.
 function ActivityItem({ a, onOpen }) {
+  const { can } = cancelState(a);
   return (
     <li>
       <div
@@ -317,9 +394,23 @@ function ActivityItem({ a, onOpen }) {
             )}
           </div>
 
-          <p className="mt-2.5 inline-flex items-center gap-1 text-xs font-semibold text-teal-700">
-            View details <Icon d={I.next} className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
-          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700">
+              View details <Icon d={I.next} className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+            </p>
+            {can && (
+              <button
+                type="button"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  onOpen(a, "cancel");
+                }}
+                className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold text-rose-600 ring-1 ring-rose-200 transition hover:bg-rose-50"
+              >
+                <Icon d={I.close} className="h-3 w-3" /> Cancel booking
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </li>
@@ -370,7 +461,7 @@ function DraftItem({ dr, onDiscard }) {
   );
 }
 
-/* ------------------------------ details popup ------------------------------ */
+/* ------------------------------ details + cancel popup ------------------------------ */
 
 function Row({ icon, label, children }) {
   return (
@@ -384,18 +475,8 @@ function Row({ icon, label, children }) {
   );
 }
 
-function BookingDetails({ a, onClose }) {
-  useEffect(() => {
-    const onKey = (ev) => ev.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
-
+// Screen 1: everything about the booking
+function DetailsBody({ a, cancel }) {
   const payTone =
     a.payStatus === "paid"
       ? "bg-emerald-50 text-emerald-700 ring-emerald-100"
@@ -405,113 +486,293 @@ function BookingDetails({ a, onClose }) {
       ? "bg-rose-50 text-rose-700 ring-rose-100"
       : "bg-slate-100 text-slate-600 ring-slate-200";
 
+  return (
+    <div className="space-y-5">
+      <section className="flex items-center gap-3 rounded-2xl bg-slate-50 p-4">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-teal-100 text-teal-800">
+          <Icon d={I.user} className="h-5 w-5" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-slate-400">Your therapist</p>
+          <p className="truncate text-base font-bold text-slate-900">{a.therapist}</p>
+          {a.specialty && <p className="truncate text-sm text-slate-500">{a.specialty}</p>}
+        </div>
+      </section>
+
+      <section>
+        <h3 className="text-sm font-bold text-slate-900">Session</h3>
+        <dl className="mt-1 divide-y divide-slate-100">
+          <Row icon={I.calendar} label="Date">
+            {a.dateText}
+          </Row>
+          <Row icon={I.clock} label="Time">
+            <span className="tabular-nums">{a.time || "—"}</span>
+          </Row>
+          {a.duration && <Row label="Duration">{a.duration}</Row>}
+          {a.mode && (
+            <Row icon={modeIcon(a.mode)} label="Mode">
+              {a.mode.replace("-", " ")} session
+            </Row>
+          )}
+          {a.sessionType && <Row label="Session type">{cap(a.sessionType)}</Row>}
+        </dl>
+      </section>
+
+      <section>
+        <h3 className="text-sm font-bold text-slate-900">Payment</h3>
+        <dl className="mt-1 divide-y divide-slate-100">
+          <Row icon={I.card} label="Amount">
+            {rupees(a.amount) || "—"}
+          </Row>
+          <Row label="Payment status">
+            <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${payTone}`}>{cap(a.payStatus) || "—"}</span>
+          </Row>
+          <Row label="Booking reference">
+            <RefChip code={a.ref} />
+          </Row>
+        </dl>
+      </section>
+
+      <p className="flex items-start gap-2 rounded-2xl bg-teal-50 p-3 text-sm text-teal-900">
+        <Icon d={I.help} className="mt-0.5 h-4 w-4 shrink-0" />
+        {cancel.can
+          ? "Plans changed? You can cancel this session below. For any other change, contact support with the booking reference above."
+          : cancel.why || "Need to change this session? Contact support and share the booking reference above."}
+      </p>
+    </div>
+  );
+}
+
+// Screen 2: why are you cancelling? (state lives in BookingDetails so the footer button can submit)
+function CancelBody({ a, reason, setReason, note, setNote, error, busy }) {
+  const needNote = reason === "Other";
+  return (
+    <div className="space-y-5">
+      <div className="flex items-start gap-3 rounded-2xl bg-rose-50 p-4 ring-1 ring-rose-100">
+        <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-rose-600 ring-1 ring-rose-100">
+          <Icon d={I.alert} className="h-4 w-4" />
+        </span>
+        <div className="min-w-0">
+          <p className="font-bold text-rose-900">Cancel this session?</p>
+          <p className="mt-0.5 text-sm text-rose-800/80">
+            {a.therapist} · {a.dateText}
+            {a.time ? ` · ${a.time}` : ""}
+          </p>
+          <p className="mt-1 text-xs font-semibold text-rose-700">This can&apos;t be undone.</p>
+        </div>
+      </div>
+
+      <fieldset disabled={busy}>
+        <legend className="text-sm font-bold text-slate-900">
+          Why are you cancelling? <span className="text-rose-500">*</span>
+        </legend>
+        <div className="mt-3 grid gap-2" role="radiogroup" aria-label="Reason for cancelling">
+          {CANCEL_REASONS.map((r) => {
+            const on = reason === r;
+            return (
+              <label
+                key={r}
+                className={`flex cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-sm transition ${
+                  on ? "bg-teal-50 font-semibold text-teal-900 ring-2 ring-teal-600" : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <input type="radio" name="cancel-reason" value={r} checked={on} onChange={() => setReason(r)} className="h-4 w-4 shrink-0 accent-teal-700" />
+                {r}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <label className="block">
+        <span className="text-sm font-bold text-slate-900">
+          Anything else you&apos;d like to tell us? {needNote ? <span className="text-rose-500">*</span> : <span className="font-normal text-slate-400">(optional)</span>}
+        </span>
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          disabled={busy}
+          rows={3}
+          maxLength={500}
+          placeholder="Your feedback helps us improve"
+          className="mt-2 w-full resize-y rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-800 outline-none ring-1 ring-slate-200 transition placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-teal-600"
+        />
+      </label>
+
+      {a.paid && (
+        <p className="flex items-start gap-2 rounded-2xl bg-slate-50 p-3 text-sm text-slate-600">
+          <Icon d={I.card} className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+          You paid {rupees(a.amount) || "for this session"}. Any refund due is processed as per our refund policy, and you&apos;ll see the outcome as soon as you confirm.
+        </p>
+      )}
+
+      {error && (
+        <p role="alert" className="flex items-center gap-2 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 ring-1 ring-rose-100">
+          <Icon d={I.alert} className="h-4 w-4 shrink-0" />
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// Screen 3: cancelled
+function DoneBody({ a, message }) {
+  return (
+    <div className="py-6 text-center">
+      <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">
+        <Icon d={I.check} className="h-7 w-7" />
+      </span>
+      <h3 className="mt-4 text-xl font-bold tracking-tight text-slate-900">Booking cancelled</h3>
+      <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-slate-500">
+        {message || `Your session with ${a.therapist} on ${a.dateText} has been cancelled.${a.paid ? " Any refund due will be handled as per our refund policy." : ""}`}
+      </p>
+      <div className="mt-4 inline-block rounded-2xl bg-slate-50 px-4 py-3">
+        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Booking ID</p>
+        <RefChip code={a.ref} />
+      </div>
+    </div>
+  );
+}
+
+const ghostBtn = "rounded-full px-5 py-2.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 disabled:opacity-60";
+const darkBtn = "rounded-full bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700";
+
+function BookingDetails({ a, initialView = "details", onClose, onCancel, onCancelled }) {
+  const [view, setView] = useState(initialView); // "details" | "cancel" | "done"
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const cancel = cancelState(a);
+  // after cancelling, the popup shows the booking as cancelled straight away
+  const shown = view === "done" ? { ...a, status: "cancelled", statusLabel: "Cancelled", when: "" } : a;
+  const danger = view === "cancel";
+
+  // lock page scroll while the popup is open
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  // Escape closes the popup (not while a cancel request is running)
+  useEffect(() => {
+    const onKey = (ev) => ev.key === "Escape" && !busy && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, busy]);
+
+  const confirmCancel = async () => {
+    if (!reason) return setError("Please choose a reason.");
+    if (reason === "Other" && note.trim().length < 5) return setError("Please tell us a little more.");
+    setBusy(true);
+    setError("");
+    try {
+      const msg = await onCancel(a, reason, note.trim());
+      setMessage(msg || "");
+      setView("done");
+      onCancelled?.(a);
+    } catch (e) {
+      setError(e?.message || "We couldn't cancel this booking. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return createPortal(
-    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(ev) => ev.target === ev.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label="Booking details" className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-lg sm:rounded-3xl">
-        {/* header */}
-        <div className="flex items-start justify-between gap-4 bg-teal-700 px-6 py-5 text-white">
+    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(ev) => ev.target === ev.currentTarget && !busy && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={danger ? "Cancel booking" : "Booking details"} className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-lg sm:rounded-3xl">
+        {/* header (turns red on the cancel screen) */}
+        <div className={`flex items-start justify-between gap-4 px-6 py-5 text-white transition-colors ${danger ? "bg-rose-700" : "bg-teal-700"}`}>
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-teal-100">Booking reference</p>
+            <p className={`text-xs font-semibold uppercase tracking-wide ${danger ? "text-rose-100" : "text-teal-100"}`}>{danger ? "Cancel booking" : "Booking reference"}</p>
             <div className="mt-1.5">
               <RefChip code={a.ref} light size="lg" />
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <StatusPill a={a} />
-              {a.when && <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold text-white ring-1 ring-white/25">{a.when}</span>}
+              <StatusPill a={shown} />
+              {shown.when && <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold text-white ring-1 ring-white/25">{shown.when}</span>}
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-1.5 text-teal-100 transition hover:bg-white/15 hover:text-white">
+          <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className={`rounded-full p-1.5 transition hover:bg-white/15 hover:text-white disabled:opacity-50 ${danger ? "text-rose-100" : "text-teal-100"}`}>
             <Icon d={I.close} className="h-5 w-5" />
           </button>
         </div>
 
         {/* body */}
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
-          {/* therapist */}
-          <section className="flex items-center gap-3 rounded-2xl bg-slate-50 p-4">
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-teal-100 text-teal-800">
-              <Icon d={I.user} className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-400">Your therapist</p>
-              <p className="truncate text-base font-bold text-slate-900">{a.therapist}</p>
-              {a.specialty && <p className="truncate text-sm text-slate-500">{a.specialty}</p>}
-            </div>
-          </section>
-
-          {/* session */}
-          <section>
-            <h3 className="text-sm font-bold text-slate-900">Session</h3>
-            <dl className="mt-1 divide-y divide-slate-100">
-              <Row icon={I.calendar} label="Date">
-                {a.dateText}
-              </Row>
-              <Row icon={I.clock} label="Time">
-                <span className="tabular-nums">{a.time || "—"}</span>
-              </Row>
-              {a.duration && (
-                <Row label="Duration">{a.duration}</Row>
-              )}
-              {a.mode && (
-                <Row icon={modeIcon(a.mode)} label="Mode">
-                  {a.mode.replace("-", " ")} session
-                </Row>
-              )}
-              {a.sessionType && <Row label="Session type">{cap(a.sessionType)}</Row>}
-            </dl>
-          </section>
-
-          {/* payment */}
-          <section>
-            <h3 className="text-sm font-bold text-slate-900">Payment</h3>
-            <dl className="mt-1 divide-y divide-slate-100">
-              <Row icon={I.card} label="Amount">
-                {rupees(a.amount) || "—"}
-              </Row>
-              <Row label="Payment status">
-                <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${payTone}`}>{cap(a.payStatus) || "—"}</span>
-              </Row>
-              <Row label="Booking reference">
-                <RefChip code={a.ref} />
-              </Row>
-            </dl>
-          </section>
-
-          <p className="flex items-start gap-2 rounded-2xl bg-teal-50 p-3 text-sm text-teal-900">
-            <Icon d={I.help} className="mt-0.5 h-4 w-4 shrink-0" />
-            Need to change or cancel this session? Contact support and share the booking reference above.
-          </p>
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          {view === "details" && <DetailsBody a={a} cancel={cancel} />}
+          {view === "cancel" && <CancelBody a={a} reason={reason} setReason={(r) => { setReason(r); setError(""); }} note={note} setNote={setNote} error={error} busy={busy} />}
+          {view === "done" && <DoneBody a={a} message={message} />}
         </div>
 
         {/* footer */}
-        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-6 py-4">
-          <Link href="/support" className="rounded-full px-5 py-2.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50">
-            Contact support
-          </Link>
-          <button type="button" onClick={onClose} className="rounded-full bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700">
-            Done
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-6 py-4">
+          {view === "details" && (
+            <>
+              {cancel.can ? (
+                <button
+                  type="button"
+                  onClick={() => setView("cancel")}
+                  className="inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-sm font-semibold text-rose-600 ring-1 ring-rose-200 transition hover:bg-rose-50"
+                >
+                  <Icon d={I.ban} className="h-4 w-4" /> Cancel booking
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Link href="/support" className={ghostBtn}>
+                  Contact support
+                </Link>
+                <button type="button" onClick={onClose} className={darkBtn}>
+                  Done
+                </button>
+              </div>
+            </>
+          )}
+
+          {view === "cancel" && (
+            <>
+              <button type="button" onClick={() => { setView("details"); setError(""); }} disabled={busy} className={`${ghostBtn} inline-flex items-center gap-1.5`}>
+                <Icon d={I.back} className="h-4 w-4" /> Keep booking
+              </button>
+              <button
+                type="button"
+                onClick={confirmCancel}
+                disabled={busy}
+                className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:opacity-70"
+              >
+                {busy ? (
+                  <>
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> Cancelling…
+                  </>
+                ) : (
+                  "Yes, cancel booking"
+                )}
+              </button>
+            </>
+          )}
+
+          {view === "done" && (
+            <>
+              <Link href="/doctors" className={ghostBtn}>
+                Book another session
+              </Link>
+              <button type="button" onClick={onClose} className={darkBtn}>
+                Done
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>,
     document.body
-  );
-}
-
-function Skeleton() {
-  return (
-    <div className="mx-auto max-w-6xl animate-pulse space-y-5 px-4 py-8 sm:px-6">
-      <div className="h-9 w-72 rounded-xl bg-slate-200/70" />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="h-28 rounded-2xl bg-slate-200/70" />
-        ))}
-      </div>
-      <div className="grid gap-5 lg:grid-cols-3">
-        <div className="h-96 rounded-3xl bg-slate-200/70 lg:col-span-2" />
-        <div className="h-64 rounded-3xl bg-slate-200/70" />
-      </div>
-    </div>
   );
 }
 
@@ -522,12 +783,13 @@ export default function ActivitiesPage() {
   const [editing, setEditing] = useState(false);
   const [data, setData] = useState(null); // data from GET /patient/activities
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState("all");
   const [localDrafts, setLocalDrafts] = useState([]);
   const [serverRow, setServerRow] = useState(null);
   const [draftTick, setDraftTick] = useState(0);
-  const [openBooking, setOpenBooking] = useState(null); // the booking shown in the details popup
+  const [open, setOpen] = useState(null); // { a, view } -> the booking popup
 
   // Resolves { data, serverDraft } or { error }, or null when the login popup took over.
   const fetchAll = useCallback(async () => {
@@ -575,11 +837,43 @@ export default function ActivitiesPage() {
     };
   }, [ready, isLoggedIn, user]);
 
+  // the green "cancelled" message fades after a few seconds
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(""), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
   const load = () => {
     setLoading(true);
     fetchAll()
       .then(apply)
       .finally(() => setLoading(false));
+  };
+
+  // POST the cancellation. Resolves with the server's message (shown on the "cancelled" screen); throws on failure.
+  // If your authFetch builds the request body itself, adjust this one call.
+  const cancelBooking = useCallback(
+    async (a, reason, note) => {
+      if (SIMULATE_CANCEL) {
+        await sleep(900);
+        return "";
+      }
+      const res = await authFetch(cancelPath(a.bookingId), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason, note: note || null }),
+      });
+      if (res && res.status === false) throw new Error(res.message || "We couldn't cancel this booking.");
+      return res?.message || "";
+    },
+    [authFetch]
+  );
+
+  // popup finished a cancellation: refresh the list and stats behind it
+  const onCancelled = (a) => {
+    setNotice(`Booking ${a.ref} has been cancelled.`);
+    load();
   };
 
   const drafts = useMemo(
@@ -681,6 +975,18 @@ export default function ActivitiesPage() {
             </p>
           )}
 
+          {notice && (
+            <p role="status" className="flex items-center justify-between gap-3 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-100">
+              <span className="flex items-center gap-2">
+                <Icon d={I.check} className="h-4 w-4 shrink-0" />
+                {notice}
+              </span>
+              <button onClick={() => setNotice("")} aria-label="Dismiss" className="rounded-full p-1 transition hover:bg-emerald-100">
+                <Icon d={I.close} className="h-3.5 w-3.5" />
+              </button>
+            </p>
+          )}
+
           {/* Stats */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Stat label="Sessions completed" value={st.sessions_completed?.total ?? 0} hint={st.sessions_completed?.this_month_text} icon={I.check} />
@@ -739,7 +1045,7 @@ export default function ActivitiesPage() {
                       <p className="py-2 text-sm font-semibold text-slate-500">{g.key}</p>
                       <ul className="divide-y divide-slate-100">
                         {g.rows.map((a) => (
-                          <ActivityItem key={a.id} a={a} onOpen={setOpenBooking} />
+                          <ActivityItem key={a.id} a={a} onOpen={(row, view = "details") => setOpen({ a: row, view })} />
                         ))}
                       </ul>
                     </div>
@@ -781,13 +1087,20 @@ export default function ActivitiesPage() {
                       <div className="mt-4 border-t border-white/20 pt-4">
                         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-teal-100">Booking ID</p>
                         <RefChip code={nextBooking.ref} light />
-                        <button
-                          type="button"
-                          onClick={() => setOpenBooking(nextBooking)}
-                          className="mt-3 inline-flex items-center gap-1 rounded-full bg-white px-4 py-2 text-xs font-bold text-teal-800 transition hover:bg-teal-50"
-                        >
-                          View details <Icon d={I.next} className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                          <button
+                            type="button"
+                            onClick={() => setOpen({ a: nextBooking, view: "details" })}
+                            className="inline-flex items-center gap-1 rounded-full bg-white px-4 py-2 text-xs font-bold text-teal-800 transition hover:bg-teal-50"
+                          >
+                            View details <Icon d={I.next} className="h-3.5 w-3.5" />
+                          </button>
+                          {cancelState(nextBooking).can && (
+                            <button type="button" onClick={() => setOpen({ a: nextBooking, view: "cancel" })} className="text-xs font-semibold text-teal-100 underline-offset-2 transition hover:text-white hover:underline">
+                              Cancel booking
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                   </>
@@ -842,7 +1155,7 @@ export default function ActivitiesPage() {
         </main>
       )}
 
-      {openBooking && <BookingDetails a={openBooking} onClose={() => setOpenBooking(null)} />}
+      {open && <BookingDetails key={`${open.a.id}-${open.view}`} a={open.a} initialView={open.view} onClose={() => setOpen(null)} onCancel={cancelBooking} onCancelled={onCancelled} />}
       {editing && <ProfileEditor user={user} onSave={saveProfile} onClose={() => setEditing(false)} />}
     </div>
   );

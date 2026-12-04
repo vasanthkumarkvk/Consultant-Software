@@ -9,6 +9,8 @@
 // - Once all 5 steps are done, the "Sessions" tab unlocks and opens a 4-step
 //   setup saved with POST /therapist/{id}/complete-session-details (marks the therapist Active).
 // - Dates that already have a booking are locked in the availability step (can't be removed).
+// - If an approved therapist (with sessions set up) is made inactive, a modal opens, every menu
+//   item is disabled, and only the "Contact support" page stays available.
 // - Layout: left navigation sidebar, centre content, right status sidebar.
 // No token -> redirects to /therapist/login. Expired token (401) -> same.
 
@@ -17,6 +19,8 @@ import { useRouter } from "next/navigation";
 import { appFont as figtree } from "@/app/fonts";
 import { useBookedPatients, BookedPatientsSection, RecentBookingsCard, UpcomingCard, ReminderCard, bookedSlotsToDates } from "./bookings";
 import { EarningsSection } from "./earnings";
+import { AppointmentsSection } from "./appointments";
+import { ContactSection } from "./contact";
 import DatePicker from "./DatePicker";
 
 
@@ -155,6 +159,14 @@ const sessionDoneOf = (t) =>
   listOf(t.time_slots).length > 0 &&
   !!t.available_from &&
   !!t.available_to;
+
+// Approved + sessions set up, but the account is not active -> admin has deactivated it.
+// Everything except "Contact support" is locked. (New therapists are also "inactive" until they
+// finish session setup, so sessionDoneOf(t) keeps them from being locked out of that setup.)
+const isDeactivated = (t) =>
+  String(t.onboarding_status || "").toLowerCase() === "approved" &&
+  String(t.status || "").toLowerCase() !== "active" &&
+  sessionDoneOf(t);
 
 const STEPS = [
   { id: 1, title: "Basic info", sub: "About you and your fee" },
@@ -352,6 +364,26 @@ function SessionPromptModal({ name, onStart, onClose }) {
   );
 }
 
+/* Shown when the admin has made the account inactive. */
+function DeactivatedModal({ onContact, onClose }) {
+  return (
+    <Modal onClose={onClose} label="Account inactive">
+      <div className="px-7 pb-7 pt-8 text-center">
+        <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-amber-50 text-amber-600 ring-1 ring-amber-200">
+          <Ico d={ICON.lock} className="h-7 w-7" />
+        </span>
+        <h2 className="mt-5 text-2xl font-extrabold tracking-tight text-slate-900">Your account is inactive</h2>
+        <p className="mt-2 text-sm leading-relaxed text-slate-500">
+          Dashboard features are disabled right now. Please contact our support team to get your account activated.
+        </p>
+        <button onClick={onContact} className={`${primaryBtn} mt-6 w-full`}>
+          <Ico d={ICON.chat} /> Contact support
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 /* Live patients waiting for booking: shown at the top of the Sessions tab. */
 /* ---------------------------- left sidebar ---------------------------- */
 
@@ -359,10 +391,12 @@ const NAV = [
   { key: "dashboard", label: "Dashboard", icon: ICON.home },
   { key: "profile", label: "My profile", icon: ICON.user },
   { key: "sessions", label: "Sessions", icon: ICON.calendar },
+  { key: "appointments", label: "Appointments", icon: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2zM9 16l2 2 4-4", afterApproval: true },
   { key: "earnings", label: "Earnings", icon: ICON.wallet, afterApproval: true },
+  { key: "contact", label: "Contact support", icon: ICON.chat },
 ];
 
-function SidebarContent({ t, active, onNav, onLogout, sessionsUnlocked, sessionsDone, approved, upcoming, onUpcoming }) {
+function SidebarContent({ t, active, onNav, onLogout, sessionsUnlocked, sessionsDone, approved, upcoming, onUpcoming, deactivated }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 px-2 pt-1">
@@ -377,7 +411,9 @@ function SidebarContent({ t, active, onNav, onLogout, sessionsUnlocked, sessions
           const locked = n.key === "sessions" && !sessionsUnlocked;
           // Earnings opens only after the admin approves the profile
           const waitsForApproval = n.afterApproval && !approved;
-          const off = n.soon || locked || waitsForApproval;
+          // Inactive account: everything except Contact support is disabled
+          const blocked = deactivated && n.key !== "contact";
+          const off = n.soon || locked || waitsForApproval || blocked;
           return (
             <button
               key={n.key}
@@ -392,12 +428,12 @@ function SidebarContent({ t, active, onNav, onLogout, sessionsUnlocked, sessions
               <Ico d={n.icon} className="h-[18px] w-[18px] shrink-0" />
               <span className="flex-1">{n.label}</span>
               {n.soon && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-400">Soon</span>}
-              {n.key === "profile" && sessionsUnlocked && (
+              {!blocked && n.key === "profile" && sessionsUnlocked && (
                 <span title="Profile completed" className="grid h-5 w-5 place-items-center rounded-full bg-emerald-500 text-white shadow-[0_4px_10px_-4px_rgba(0,120,111,0.8)]">
                   <Ico d={ICON.check} className="h-3 w-3" />
                 </span>
               )}
-              {n.key === "sessions" && sessionsUnlocked && !sessionsDone && (
+              {!blocked && n.key === "sessions" && sessionsUnlocked && !sessionsDone && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200">
                   <span className="relative flex h-1.5 w-1.5">
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-75" />
@@ -406,14 +442,14 @@ function SidebarContent({ t, active, onNav, onLogout, sessionsUnlocked, sessions
                   Set up
                 </span>
               )}
-              {n.key === "sessions" && sessionsUnlocked && sessionsDone && (
+              {!blocked && n.key === "sessions" && sessionsUnlocked && sessionsDone && (
                 <span title="Sessions set up" className="grid h-5 w-5 place-items-center rounded-full bg-emerald-500 text-white shadow-[0_4px_10px_-4px_rgba(0,120,111,0.8)]">
                   <Ico d={ICON.check} className="h-3 w-3" />
                 </span>
               )}
-              {(locked || waitsForApproval) && (
+              {(locked || waitsForApproval || blocked) && (
                 <span
-                  title={waitsForApproval ? "Opens after the admin approves your profile" : "Complete your profile first"}
+                  title={blocked ? "Disabled while your account is inactive" : waitsForApproval ? "Opens after the admin approves your profile" : "Complete your profile first"}
                   className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-400"
                 >
                   <Ico d={ICON.lock} className="h-2.5 w-2.5" /> Locked
@@ -425,7 +461,7 @@ function SidebarContent({ t, active, onNav, onLogout, sessionsUnlocked, sessions
       </nav>
 
       <div className="mt-auto space-y-2 pt-6">
-        {approved && upcoming > 0 && <UpcomingCard count={upcoming} onClick={onUpcoming} />}
+        {approved && !deactivated && upcoming > 0 && <UpcomingCard count={upcoming} onClick={onUpcoming} />}
         <div className="flex items-center gap-3 rounded-2xl bg-slate-50 p-3 ring-1 ring-slate-200/60">
           <Avatar t={t} size="h-10 w-10 text-sm" radius="rounded-full" />
           <div className="min-w-0">
@@ -1629,13 +1665,15 @@ export default function TherapistDashboard() {
   const [extra, setExtra] = useState({ booked_slots: {}, reminder: null }); // sent next to the profile by GET /therapist/profile
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [view, setView] = useState("dashboard"); // "dashboard" | "profile" | "sessions"
+  const [view, setView] = useState("dashboard"); // "dashboard" | "profile" | "sessions" | "appointments" | "earnings" | "contact"
   const [sessionEdit, setSessionEdit] = useState(false);
   const [notice, setNotice] = useState("");
   const [drawer, setDrawer] = useState(false);
   const autoOpened = useRef(false);
   const promptShown = useRef(false);
   const [prompt, setPrompt] = useState(false); // "set up sessions" modal
+  const [deactModal, setDeactModal] = useState(false); // "account inactive" modal
+  const deactShown = useRef(false);
 
   const editing = view === "profile";
 
@@ -1744,6 +1782,16 @@ export default function TherapistDashboard() {
     [booked.lockedDates, extra.booked_slots]
   );
 
+  // Inactive account -> force the Contact page and show the modal once.
+  useEffect(() => {
+    if (!t || !isDeactivated(t)) return;
+    if (view !== "contact") setView("contact");
+    if (!deactShown.current) {
+      deactShown.current = true;
+      setDeactModal(true);
+    }
+  }, [t, view]);
+
   if (!t) {
     if (error) {
       return (
@@ -1777,17 +1825,26 @@ export default function TherapistDashboard() {
   const audio = fileUrl(t.audio_intro);
   const profileDone = stepDoneOf(t).every(Boolean);
   const sessionsDone = sessionDoneOf(t);
+  const deactivated = isDeactivated(t);
   const showSessionWizard = view === "sessions" && (sessionEdit || !sessionsDone);
 
   const goTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
   const openProfile = () => {
+    if (deactivated) {
+      setDeactModal(true);
+      return;
+    }
     setView("profile");
     setDrawer(false);
     goTop();
   };
 
   const openSessions = (edit = false) => {
+    if (deactivated) {
+      setDeactModal(true);
+      return;
+    }
     if (!profileDone) return;
     setSessionEdit(edit);
     setView("sessions");
@@ -1797,6 +1854,10 @@ export default function TherapistDashboard() {
 
   // "View" on the live card goes to the Sessions tab (locked until the profile is complete).
   const openWaiting = () => {
+    if (deactivated) {
+      setDeactModal(true);
+      return;
+    }
     if (!profileDone) {
       setNotice("Complete your profile to open the Sessions tab.");
       setDrawer(false);
@@ -1812,11 +1873,24 @@ export default function TherapistDashboard() {
   };
 
   const handleNav = (key) => {
+    // Contact support is always available
+    if (key === "contact") {
+      setView("contact");
+      setDrawer(false);
+      goTop();
+      return;
+    }
+    // Everything else is disabled while the account is inactive
+    if (deactivated) {
+      setDeactModal(true);
+      setDrawer(false);
+      return;
+    }
     if (key === "profile") return openProfile();
     if (key === "sessions") return openSessions(false);
-    if (key === "earnings") {
+    if (key === "earnings" || key === "appointments") {
       if (!isApproved) {
-        setNotice("Earnings opens once the admin approves your profile.");
+        setNotice(key === "earnings" ? "Earnings opens once the admin approves your profile." : "Appointments open once the admin approves your profile.");
         setDrawer(false);
         goTop();
         return;
@@ -1837,13 +1911,13 @@ export default function TherapistDashboard() {
   };
 
   const activeNav = view;
-  const topTitle = { profile: "My profile", sessions: "Sessions", earnings: "Earnings" }[view] || "Dashboard";
+  const topTitle = { profile: "My profile", sessions: "Sessions", earnings: "Earnings", appointments: "Appointments", contact: "Contact support" }[view] || "Dashboard";
 
   return (
     <div className={`${figtree.className} min-h-screen bg-slate-50/60 antialiased lg:flex`}>
       {/* Left sidebar (desktop) */}
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r border-slate-200/70 bg-white p-4 lg:block">
-        <SidebarContent t={t} active={activeNav} onNav={handleNav} onLogout={logout} sessionsUnlocked={profileDone} sessionsDone={sessionsDone} approved={isApproved} upcoming={booked.stats?.upcoming_sessions ?? 0} onUpcoming={openWaiting} />
+        <SidebarContent t={t} active={activeNav} onNav={handleNav} onLogout={logout} sessionsUnlocked={profileDone} sessionsDone={sessionsDone} approved={isApproved} upcoming={booked.stats?.upcoming_sessions ?? 0} onUpcoming={openWaiting} deactivated={deactivated} />
       </aside>
 
       {/* Left sidebar (mobile drawer) */}
@@ -1851,12 +1925,23 @@ export default function TherapistDashboard() {
         <div className="fixed inset-0 z-40 lg:hidden">
           <button aria-label="Close menu" onClick={() => setDrawer(false)} className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" />
           <div className="absolute inset-y-0 left-0 w-72 max-w-[85%] bg-white p-4 shadow-2xl">
-            <SidebarContent t={t} active={activeNav} onNav={handleNav} onLogout={logout} sessionsUnlocked={profileDone} sessionsDone={sessionsDone} approved={isApproved} upcoming={booked.stats?.upcoming_sessions ?? 0} onUpcoming={openWaiting} />
+            <SidebarContent t={t} active={activeNav} onNav={handleNav} onLogout={logout} sessionsUnlocked={profileDone} sessionsDone={sessionsDone} approved={isApproved} upcoming={booked.stats?.upcoming_sessions ?? 0} onUpcoming={openWaiting} deactivated={deactivated} />
           </div>
         </div>
       )}
 
-      {prompt && <SessionPromptModal name={firstName !== "there" ? firstName : ""} onStart={startSessions} onClose={() => setPrompt(false)} />}
+      {prompt && !deactivated && <SessionPromptModal name={firstName !== "there" ? firstName : ""} onStart={startSessions} onClose={() => setPrompt(false)} />}
+      {deactivated && deactModal && (
+        <DeactivatedModal
+          onContact={() => {
+            setDeactModal(false);
+            setView("contact");
+            goTop();
+          }}
+          onClose={() => setDeactModal(false)}
+        />
+      )}
+
       {/* Centre + right */}
       <div className="min-w-0 flex-1">
         {/* Top bar */}
@@ -1961,6 +2046,10 @@ export default function TherapistDashboard() {
                 }}
                 onUnauthorized={expire}
               />
+            ) : view === "contact" ? (
+              <ContactSection t={t} onUnauthorized={expire} />
+            ) : view === "appointments" && isApproved ? (
+              <AppointmentsSection enabled={approvedNow} onUnauthorized={expire} />
             ) : view === "earnings" && isApproved ? (
               <EarningsSection enabled={approvedNow} onUnauthorized={expire} />
             ) : view === "sessions" ? (
@@ -1969,36 +2058,36 @@ export default function TherapistDashboard() {
                 <ReminderCard reminder={extra.reminder} />
                 {isApproved && <BookedPatientsSection booked={booked} />}
                 {showSessionWizard ? (
-                <SessionWizard
-                  key={`${t.id}-${sessionEdit}`}
-                  t={t}
-                  lockedDates={lockedDates}
-                  onClose={() => {
-                    setSessionEdit(false);
-                    setView("dashboard");
-                  }}
-                  onSaved={(data) => {
-                    if (data && typeof data === "object") setT((prev) => ({ ...prev, ...data }));
-                  }}
-                  onDone={(message) => {
-                    setNotice(message);
-                    setSessionEdit(false);
-                    goTop();
-                    loadProfile();
-                  }}
-                  onUnauthorized={expire}
-                />
-              ) : (
-                <Card
-                  title="Session preferences"
-                  action={
-                    <button onClick={() => openSessions(true)} className={softBtn}>
-                      <Ico d={ICON.edit} /> Edit
-                    </button>
-                  }
-                >
-                  <SessionSummary t={t} locked={lockedDates} />
-                </Card>
+                  <SessionWizard
+                    key={`${t.id}-${sessionEdit}`}
+                    t={t}
+                    lockedDates={lockedDates}
+                    onClose={() => {
+                      setSessionEdit(false);
+                      setView("dashboard");
+                    }}
+                    onSaved={(data) => {
+                      if (data && typeof data === "object") setT((prev) => ({ ...prev, ...data }));
+                    }}
+                    onDone={(message) => {
+                      setNotice(message);
+                      setSessionEdit(false);
+                      goTop();
+                      loadProfile();
+                    }}
+                    onUnauthorized={expire}
+                  />
+                ) : (
+                  <Card
+                    title="Session preferences"
+                    action={
+                      <button onClick={() => openSessions(true)} className={softBtn}>
+                        <Ico d={ICON.edit} /> Edit
+                      </button>
+                    }
+                  >
+                    <SessionSummary t={t} locked={lockedDates} />
+                  </Card>
                 )}
               </>
             ) : (
