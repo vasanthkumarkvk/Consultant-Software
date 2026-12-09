@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.crazystory.in/api";
 const BOOKED_PATH = "/therapist/booked-patients";
 const TOKEN_KEY = "therapist_token";
 

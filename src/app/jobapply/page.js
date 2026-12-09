@@ -6,7 +6,7 @@ import { appFont as inter } from "@/app/fonts";
 import Icon from "@/components/ui/Icon";
 
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.crazystory.in/api";
 
 const EMPTY_FORM = {
   job_id: "",

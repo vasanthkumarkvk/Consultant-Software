@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 /* ------------------------------------------------------------------ */
 /* API                                                                 */
 /* ------------------------------------------------------------------ */
-const API_BASE = "https://api.zetsap.com";
+const API_BASE = "https://api.crazystory.in";
 
 function getToken() {
   if (typeof window === "undefined") return null;

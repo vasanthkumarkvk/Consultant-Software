@@ -20,7 +20,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.crazystory.in/api";
 const HISTORY_PATH = "/therapist/support/history";
 const SEND_PATH = "/therapist/support/send";
 const TOKEN_KEY = "therapist_token";
