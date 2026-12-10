@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { useAuth } from "@/components/layout/DockNav";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.crazystory.in/api";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
 
 // Change these if your patient login stores the token under a different key.
 const TOKEN_KEYS = ["patient_token", "medicore_patient_token", "auth_token"];
