@@ -11,12 +11,14 @@ import { RefChip, StatusPill, Card, DetailSkeleton } from "../components/ui";
 import { DetailsBody, CancelBody, TrackBody } from "../components/SheetBodies";
 import { RefundChat } from "../components/RefundChat";
 import BookingChat from "../components/BookingChat";
+import FeedbackCard, { FeedbackSkeleton } from "../components/FeedbackCard";
 import { withLive, useRefundTracking } from "../useRefund";
 
 const ghostBtn = "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 disabled:opacity-60";
 
 const approvePath = (id) => `/patient/appointments/${id}/approve`; // POST
 const disputePath = (id) => `/patient/appointments/${id}/dispute`; // POST { reason }
+const FEEDBACK_PATH = "/patient/feedback"; // POST { booking_id, rating, tags, comment } | GET /patient/feedback/{booking_id}
 
 function BookingDetailContent() {
   const params = useParams();
@@ -42,6 +44,10 @@ function BookingDetailContent() {
   const [actionBusy, setActionBusy] = useState(""); // "" | "approve" | "dispute"
   const [actionError, setActionError] = useState("");
   const [disputeIdLocal, setDisputeIdLocal] = useState(null);
+
+  // feedback: just submitted (local) + fetched from GET /patient/feedback/{id}
+  const [feedbackLocal, setFeedbackLocal] = useState(null);
+  const [feedbackApi, setFeedbackApi] = useState(undefined); // undefined = not checked yet | null = none | object = exists
 
   const chatRef = useRef(null);
 
@@ -239,8 +245,58 @@ function BookingDetailContent() {
     }
   };
 
+  // POST /patient/feedback { booking_id, rating, tags, comment }
+  // FeedbackCard shows the error message if this throws.
+  const submitFeedback = async ({ rating, comment, tags }) => {
+    if (!rawRow) throw new Error("Booking not found.");
+    const res = await authFetch(FEEDBACK_PATH, {
+      method: "POST",
+      body: {
+        booking_id: Number(rawRow.booking_id),
+        rating,
+        tags: tags || [],
+        comment: comment || "",
+      },
+    });
+    if (res && res.status === false) {
+      const firstFieldError = res.errors ? Object.values(res.errors).flat()[0] : null;
+      throw new Error(firstFieldError || res.message || "Couldn't submit your feedback.");
+    }
+    setFeedbackLocal({ rating, comment, tags: tags || [] });
+  };
+
   // chat card shows for: upcoming sessions, awaiting approval (locked), disputes. Hidden for cancelled / completed (without dispute)
   const showBookingChat = rawRow && !cancelledMode && (rawStatus !== "completed" || inDispute || !!disputeId);
+
+  // feedback card shows only for a completed (approved) session
+  const showFeedback = !!rawRow && !cancelledMode && rawStatus === "completed";
+  const feedbackBookingId = rawRow?.booking_id ?? null;
+
+  // GET /patient/feedback/{booking_id} -> { status: true, data: { rating, tags, comment, ... } }
+  // feedback irundha read-only-a kaattum, illana (404 / empty) rating form kaattum.
+  useEffect(() => {
+    if (!showFeedback || feedbackBookingId == null) return;
+    let cancelled = false;
+    authFetch(`${FEEDBACK_PATH}/${feedbackBookingId}`)
+      .then((res) => {
+        if (cancelled) return;
+        const d = res?.status === false ? null : res?.data;
+        setFeedbackApi(
+          d && d.rating
+            ? { rating: Number(d.rating), comment: d.comment || "", tags: Array.isArray(d.tags) ? d.tags : [] }
+            : null
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setFeedbackApi(null); // 404 = feedback illa
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showFeedback, feedbackBookingId, authFetch]);
+
+  const existingFeedback = feedbackLocal ?? feedbackApi ?? null;
+  const checkingFeedback = showFeedback && !feedbackLocal && feedbackApi === undefined;
 
   return (
     <div className="min-h-screen bg-primary-light/40 pb-12 pt-24 text-slate-900">
@@ -364,6 +420,18 @@ function BookingDetailContent() {
               </div>
             </div>
           </section>
+
+          {/* Feedback card: right below the header banner */}
+          {showFeedback && !danger && (checkingFeedback ? (
+            <FeedbackSkeleton />
+          ) : (
+            <FeedbackCard
+              key={`${rawRow?.booking_id}-${existingFeedback ? "done" : "new"}`}
+              therapistName={b.therapist}
+              existingFeedback={existingFeedback}
+              onSubmit={submitFeedback}
+            />
+          ))}
 
           {/* Approval card: therapist has submitted notes, patient must approve or dispute */}
           {!cancelledMode && !danger && awaitingApproval && (

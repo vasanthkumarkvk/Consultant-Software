@@ -14,6 +14,7 @@ const NAV = [
   { href: "/admin/complaints", label: "Complaints", icon: "alert" },
   { href: "/admin/support", label: "Support", icon: "chat" },
   { href: "/admin/reports", label: "Reports", icon: "chart" },
+  { href: "/admin/settings", label: "Settings", icon: "sliders" }, // NEW
 ];
 
 export default function PanelLayout({ children }) {
@@ -218,6 +219,8 @@ function Icon({ name }) {
       return (<svg {...p}><path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20M6 8v9" /></svg>);
     case "chart":
       return (<svg {...p}><path d="M3 3v18h18" /><path d="M7 16v-5M12 16V8M17 16v-8" /></svg>);
+    case "sliders": // NEW
+      return (<svg {...p}><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" /></svg>);
     case "logout":
       return (<svg {...p}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>);
     case "menu":
