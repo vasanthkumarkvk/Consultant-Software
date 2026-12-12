@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-export const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
+export const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.crazystory.in/api";
 const TOKEN_KEY = "therapist_token";
 const listPath = (filter) => `/therapist/appointments?filter=${filter}`;
 const statusPath = (id) => `/therapist/appointments/${id}/status`;
@@ -236,6 +236,8 @@ function makeDummy() {
     mk(3, inMin(-180), 60, { patientName: "Gokul", gender: "Male", age: "36-50", phone: "917418888923", email: "gokul@gmail.com" }),
     mk(4, atDay(1, 15), 60, { patientName: "Priya Nair", gender: "Female", age: "26-35", phone: "919876543210", email: "priya@gmail.com", inPerson: true }),
     mk(7, atDay(-1, 10), 60, { patientName: "Vikram", gender: "Male", age: "26-35", phone: "919700011122", email: "vikram@gmail.com", status: "completed", note: "Good progress. Follow-up in two weeks." }),
+    // demo: session ended as no_show and the therapist never joined -> shows the "missed" warning
+    mk(8, atDay(-1, 18), 60, { patientName: "Kalai", gender: "Male", age: "26-35", phone: "918667642578", email: "kalai@gmail.com", amount: 1000, status: "no_show" }),
   ];
 }
 
@@ -349,6 +351,10 @@ export function phaseOf(s, now) {
 
 export const isOpenPhase = (p) => p === "scheduled" || p === "live" || p === "awaiting";
 
+// Session ended as "no_show" and the therapist never pressed "I've joined".
+// (Used for the "Session missed" label and the payment warning.)
+export const therapistMissed = (s, phase) => phase === "no_show" && !has(s.therapistJoinedAt);
+
 /* -------- API calls (used by the list AND the booking page) -------- */
 
 // GET /therapist/appointments?filter=today|all  -> { rows, skew } (skew = server clock minus device clock, or null)
@@ -438,7 +444,35 @@ export function PhaseChip({ s, phase, now }) {
     );
   }
   const p = PHASE_STYLE[phase] || { label: nice(phase), cls: "bg-slate-100 text-slate-600" };
-  return <span className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${p.cls}`}>{p.label}</span>;
+  // the therapist never joined, so don't call it a "Patient no-show"
+  const label = therapistMissed(s, phase) ? "Session missed" : p.label;
+  return <span className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${p.cls}`}>{label}</span>;
+}
+
+// Red warning: the session was marked "no_show" and the therapist didn't join, so no payment.
+export function MissedWarning({ s, phase }) {
+  if (!therapistMissed(s, phase)) return null;
+  const amt = money(s.amount);
+  return (
+    <div role="alert" className="flex gap-3 rounded-2xl bg-rose-50 p-4 ring-1 ring-rose-200">
+      <Ico d={ICON.alert} className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+      <div className="min-w-0">
+        <p className="text-sm font-extrabold text-rose-900">You didn't join this session</p>
+        <p className="mt-1 text-sm leading-relaxed text-rose-800">
+          Because you did not join, this session was marked as missed
+          {amt ? (
+            <>
+              {" "}
+              and the amount <b>{amt}</b> will not be credited to you.
+            </>
+          ) : (
+            <> and no payment will be credited to you.</>
+          )}
+        </p>
+        <p className="mt-1 text-xs text-rose-700/80">Think this is a mistake? Please contact support.</p>
+      </div>
+    </div>
+  );
 }
 
 function CopyButton({ value, label }) {
@@ -527,6 +561,11 @@ export function StatusPanel({ s, phase, now, onSave }) {
           <PhaseChip s={s} phase={phase} now={now} />
         </div>
         {s.note && <p className="mt-3 text-sm text-slate-600 [overflow-wrap:anywhere]">“{s.note}”</p>}
+        {therapistMissed(s, phase) && (
+          <div className="mt-3">
+            <MissedWarning s={s} phase={phase} />
+          </div>
+        )}
         <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-400">
           <Ico d={ICON.lock} className="h-3 w-3" />
           {phase === "disputed"
@@ -673,12 +712,13 @@ function SessionRow({ s, now, onOpen }) {
   const phase = phaseOf(s, now);
   const sub = [s.gender, s.sessionType && `${s.sessionType} session`, s.inPerson ? "In person" : s.modeLabel ? `${s.modeLabel} session` : "Video session"].filter(Boolean).join(" · ");
   const urgent = phase === "awaiting" || phase === "disputed";
+  const missed = therapistMissed(s, phase);
   return (
     <button
       type="button"
       onClick={onOpen}
       className={`group flex w-full items-center gap-4 rounded-2xl bg-white p-4 text-left ring-1 transition hover:bg-emerald-50/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
-        urgent ? "ring-amber-300" : phase === "live" ? "ring-emerald-400" : "ring-slate-200/80 hover:ring-emerald-300"
+        urgent ? "ring-amber-300" : missed ? "ring-rose-200" : phase === "live" ? "ring-emerald-400" : "ring-slate-200/80 hover:ring-emerald-300"
       }`}
     >
       <div className="w-[88px] shrink-0 border-r border-slate-100 pr-4 text-center">

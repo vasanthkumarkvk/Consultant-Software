@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FONT, PageHeader, GhostButton, Stats, Svg } from "../_components/ui";
 
-const API = process.env.NEXT_PUBLIC_API_URL || "https://api.zetsap.com/api";
+const API = process.env.NEXT_PUBLIC_API_URL || "https://api.crazystory.in/api";
 const LIST_PATH = "/admin/support/tickets";
 const ticketPath = (id) => `${LIST_PATH}/${id}`;
 const replyPath = (id) => `${LIST_PATH}/${id}/reply`;

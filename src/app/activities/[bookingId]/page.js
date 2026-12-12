@@ -111,17 +111,21 @@ function BookingDetailContent() {
     );
   }, [data, targetId, booking]);
 
-  // raw backend status: confirmed | pending_approval | disputed | completed | cancelled
+  // raw backend status: confirmed | pending_approval | disputed | completed | no_show | cancelled
   const rawStatus = String(rawRow?.status || "").toLowerCase();
   const awaitingApproval = rawStatus === "pending_approval";
   const inDispute = rawStatus === "disputed";
   const postSession = awaitingApproval || inDispute;
 
+  // NO-SHOW: the session ended and nobody was recorded as joined (or the patient didn't come).
+  // It is NOT a cancellation, so there is no refund / refund tracking / refund chat for it.
+  const noShow = /no.?show/.test(rawStatus);
+
   // dispute id: just raised (local) -> row.dispute_id (activities API) -> row.chat.dispute_id (fallback)
   const disputeId = disputeIdLocal ?? rawRow?.dispute_id ?? rawRow?.chat?.dispute_id ?? null;
 
   const requestedCancel = searchParams.get("view") === "cancel";
-  const view = viewOverride ?? (requestedCancel && booking && !postSession && cancelState(booking).can ? "cancel" : "details");
+  const view = viewOverride ?? (requestedCancel && booking && !postSession && !noShow && cancelState(booking).can ? "cancel" : "details");
 
   const base = useMemo(() => {
     if (!booking) return null;
@@ -142,14 +146,27 @@ function BookingDetailContent() {
   }, [booking, view, result]);
 
   const cid = base ? base.cancellationId ?? result?.cancellationId ?? null : null;
-  const { live, error: trackingError, reload: reloadTracking } = useRefundTracking(base?.status === "cancelled" ? cid : null);
-  const b = useMemo(() => (base ? withLive({ ...base, cancellationId: cid }, live) : null), [base, cid, live]);
+  const { live, error: trackingError, reload: reloadTracking } = useRefundTracking(base?.status === "cancelled" && !noShow ? cid : null);
+  const b = useMemo(() => {
+    if (!base) return null;
+    const x = withLive({ ...base, cancellationId: cid }, live);
+    // no-show: strip everything refund-related so no "Refund in progress" shows up anywhere
+    return noShow
+      ? { ...x, status: "no_show", statusLabel: "Session missed", when: "", refundAmount: null, refundStatus: null, cancellationId: null, payStatus: booking?.paid ? "paid" : x.payStatus }
+      : x;
+  }, [base, cid, live, noShow, booking]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const policy = useMemo(() => (booking ? policyFor(booking) : null), [booking, tick]);
-  // session is already over (waiting approval / disputed) -> no cancellation
-  const cancel = b ? (postSession ? { can: false, why: "This session is already completed." } : cancelState(b)) : { can: false, why: "" };
-  const cancelledMode = b?.status === "cancelled";
+  // session is already over (waiting approval / disputed / no-show) -> no cancellation
+  const cancel = b
+    ? noShow
+      ? { can: false, why: "This session was marked as a no-show, so it can't be cancelled." }
+      : postSession
+      ? { can: false, why: "This session is already completed." }
+      : cancelState(b)
+    : { can: false, why: "" };
+  const cancelledMode = b?.status === "cancelled" && !noShow;
   const danger = !cancelledMode && view === "cancel" && cancel.can;
 
   const load = () => {
@@ -265,8 +282,8 @@ function BookingDetailContent() {
     setFeedbackLocal({ rating, comment, tags: tags || [] });
   };
 
-  // chat card shows for: upcoming sessions, awaiting approval (locked), disputes. Hidden for cancelled / completed (without dispute)
-  const showBookingChat = rawRow && !cancelledMode && (rawStatus !== "completed" || inDispute || !!disputeId);
+  // chat card shows for: upcoming sessions, awaiting approval (locked), disputes. Hidden for cancelled / completed (without dispute) / no-show
+  const showBookingChat = rawRow && !cancelledMode && !noShow && (rawStatus !== "completed" || inDispute || !!disputeId);
 
   // feedback card shows only for a completed (approved) session
   const showFeedback = !!rawRow && !cancelledMode && rawStatus === "completed";
@@ -391,19 +408,21 @@ function BookingDetailContent() {
                   {b.time ? ` · ${b.time}` : ""}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {awaitingApproval ? (
+                  {noShow ? (
+                    <span className="rounded-full bg-amber-400/20 px-2.5 py-1 text-xs font-semibold text-amber-100 ring-1 ring-amber-300/40">Session missed</span>
+                  ) : awaitingApproval ? (
                     <span className="rounded-full bg-amber-400/20 px-2.5 py-1 text-xs font-semibold text-amber-100 ring-1 ring-amber-300/40">Awaiting your approval</span>
                   ) : inDispute ? (
                     <span className="rounded-full bg-rose-400/20 px-2.5 py-1 text-xs font-semibold text-rose-100 ring-1 ring-rose-300/40">Dispute in review</span>
                   ) : (
                     <StatusPill a={b} />
                   )}
-                  {b.when && !cancelledMode && !postSession && <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold text-white ring-1 ring-white/25">{b.when}</span>}
+                  {b.when && !cancelledMode && !postSession && !noShow && <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold text-white ring-1 ring-white/25">{b.when}</span>}
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {cancelledMode && (
+                {(cancelledMode || noShow) && (
                   <Link href="/doctors" className="inline-flex items-center gap-2 rounded-full bg-secondary px-5 py-2.5 text-sm font-bold text-slate-900 transition hover:bg-secondary-light">
                     Book another session <Icon d={I.arrow} className="h-4 w-4" />
                   </Link>
@@ -420,6 +439,26 @@ function BookingDetailContent() {
               </div>
             </div>
           </section>
+
+          {/* No-show notice: the session did not take place. No refund is in progress. */}
+          {noShow && (
+            <section role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-amber-200 bg-amber-50 p-5">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-700">
+                  <Icon d={I.alert} className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-amber-900">This session was marked as a no-show</h2>
+                  <p className="mt-0.5 text-sm text-amber-800">
+                    The session did not take place, so there is no cancellation or refund in progress for this booking. If you think this is a mistake, please contact support.
+                  </p>
+                </div>
+              </div>
+              <Link href="/support" className="shrink-0 rounded-full bg-amber-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-amber-700">
+                Contact support
+              </Link>
+            </section>
+          )}
 
           {/* Feedback card: right below the header banner */}
           {showFeedback && !danger && (checkingFeedback ? (
