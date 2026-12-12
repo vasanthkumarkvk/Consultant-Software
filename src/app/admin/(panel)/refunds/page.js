@@ -20,7 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 /* ------------------------------ api ------------------------------ */
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://api.zetsap.com/api";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://api.zetsap.com";
 
 const LIST_PATH = "/admin/refunds";
 const MSGS_PATH = (id) => `/admin/refunds/${id}/messages`;

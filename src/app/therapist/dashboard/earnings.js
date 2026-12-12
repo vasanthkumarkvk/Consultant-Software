@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com";
 const EARNINGS_PATH = "/therapist/earnings";
 const WITHDRAW_PATH = "/therapist/withdraw"; // TODO: change to your real withdraw / payout-request route
 const TOKEN_KEY = "therapist_token";

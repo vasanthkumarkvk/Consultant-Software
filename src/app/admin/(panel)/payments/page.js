@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-const API = process.env.NEXT_PUBLIC_API_URL || "https://api.zetsap.com/api";
+const API = process.env.NEXT_PUBLIC_API_URL || "https://api.zetsap.com";
 const PAGE_SIZE = 8;
 
 const TABS = [

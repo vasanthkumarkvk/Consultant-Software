@@ -15,7 +15,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com";
 const LIVE_PATH = "/live-appointments";
 const TOTAL = 20;
 const REFRESH_MS = 60_000;

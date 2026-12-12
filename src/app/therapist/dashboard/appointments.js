@@ -17,6 +17,7 @@
 //
 // Booking status values from the backend:
 //   confirmed | pending_approval | disputed | completed | no_show | cancelled
+//   (draft = unpaid booking, hidden from this list)
 //
 // This file also EXPORTS the helpers the booking page uses
 // (fetchAppointments, patchStatus, normalize, phaseOf, StatusPanel, DetailGroup, ...).
@@ -24,7 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-export const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
+export const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com";
 const TOKEN_KEY = "therapist_token";
 const listPath = (filter) => `/therapist/appointments?filter=${filter}`;
 const statusPath = (id) => `/therapist/appointments/${id}/status`;
@@ -264,6 +265,13 @@ export const pickList = (json) => {
   return [];
 };
 
+// Unpaid / draft bookings aren't real sessions yet, so don't show them.
+// (Want to hide every unpaid booking? Also check: String(r.payment_status).toLowerCase() === "pending")
+const isDraft = (r) =>
+  String(r.status || r.attendance_status || r.booking_status || "")
+    .toLowerCase()
+    .trim() === "draft";
+
 export function normalize(r, i) {
   const p = r.patient || r.user || {};
   const b = r.booking || {};
@@ -361,7 +369,13 @@ export async function fetchAppointments(filter, onUnauthorized) {
     const t = new Date(String(json.server_time).replace(" ", "T")).getTime();
     if (!Number.isNaN(t)) skew = t - Date.now();
   }
-  return { rows: pickList(json).map(normalize).filter((r) => r.date), skew };
+  return {
+    rows: pickList(json)
+      .filter((r) => !isDraft(r)) // hide draft (unpaid) bookings
+      .map(normalize)
+      .filter((r) => r.date),
+    skew,
+  };
 }
 
 // PATCH /therapist/appointments/{id}/status  { status, note }
