@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { appFont as inter } from "@/app/fonts";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://api.zetsap.com";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://api.zetsap.com/api";
 
 const num = (v) => (v == null || v === "" || isNaN(Number(v)) ? 0 : Number(v));
 

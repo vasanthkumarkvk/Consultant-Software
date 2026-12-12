@@ -13,7 +13,7 @@ import { appFont as figtree } from "@/app/fonts";
 
 const FONT = figtree.className;
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
 const FILE_BASE = API.replace(/\/api\/?$/, "") + "/storage/";
 const STALE_AFTER_DAYS = 7;
 

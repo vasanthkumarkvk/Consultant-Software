@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { appFont as inter } from "@/app/fonts";
 
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
 
 // Resume files are stored on the server's public disk. Adjust if your storage URL differs.
 const FILE_BASE = API.replace(/\/api\/?$/, "") + "/storage/";

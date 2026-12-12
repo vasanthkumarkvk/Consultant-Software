@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
 const LOGIN_URL = `${API}/admin/login`;
 const REDIRECT_TO = "/admin/dashboard"; // change to "/dashboard" etc.
 

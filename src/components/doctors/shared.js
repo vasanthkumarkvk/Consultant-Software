@@ -1,7 +1,7 @@
 // src/components/doctors/shared.js
 // Constants and helpers shared by the doctor directory and the booking flow.
 
-export const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com";
+export const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
 export const FILE_BASE = API.replace(/\/api\/?$/, "") + "/storage/";
 export const LIST_PATH = "/common";
 export const OPTIONS_PATH = "/common/filter-options";

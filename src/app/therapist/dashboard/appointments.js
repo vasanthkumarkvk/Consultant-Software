@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-export const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com";
+export const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
 const TOKEN_KEY = "therapist_token";
 const listPath = (filter) => `/therapist/appointments?filter=${filter}`;
 const statusPath = (id) => `/therapist/appointments/${id}/status`;
