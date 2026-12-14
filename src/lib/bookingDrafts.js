@@ -8,7 +8,7 @@
 // A draft is removed as soon as the payment succeeds.
 
 const KEY = "medicore_booking_drafts";
-const EVENT = "medicore:drafts";
+const EVENT = "Manam:drafts";
 
 const owner = (user) => String(user?.phone || user?.id || "guest").replace(/\D/g, "") || "guest";
 

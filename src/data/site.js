@@ -1,5 +1,5 @@
 export const content = {
-  brand: "MediCore",
+  brand: "Manam",
   badge: "Trusted by 200+ hospitals & clinics",
   titleTop: "One platform to run",
   titleAccent: "every ward and desk.",

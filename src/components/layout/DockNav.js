@@ -795,9 +795,7 @@ export default function DockNav() {
       >
         <div className="flex w-full max-w-6xl items-center justify-between rounded-2xl border border-slate-200 bg-white/85 px-4 py-2.5 backdrop-blur-md">
           <Link href="/" onClick={() => go("home")} className="flex items-center gap-2">
-            <span className="grid h-8 w-8 place-items-center rounded-full bg-primary text-slate-900">
-              <Icon d="M12 5v14M5 12h14" className="h-4 w-4" />
-            </span>
+          
             <span className="text-sm font-bold text-slate-900">{content.brand}</span>
           </Link>
 
@@ -837,9 +835,7 @@ export default function DockNav() {
       >
         <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-white/85 p-1.5 shadow-[0_12px_40px_-12px_rgba(15,40,50,0.3)] backdrop-blur-md">
           <span className="hidden items-center gap-2 pl-3 pr-4 sm:flex">
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-primary text-slate-900">
-              <Icon d="M12 5v14M5 12h14" className="h-4 w-4" />
-            </span>
+          
             <span className="text-sm font-bold text-slate-900">{content.brand}</span>
           </span>
 

@@ -7,7 +7,7 @@ export const LAST_UPDATED = "1 January 2027";
 export const privacy = {
   title: "Privacy policy",
   intro:
-    "This policy explains what MediCore collects when you use the site, why we collect it, and the choices you have. We collect only what we need to book and run your sessions.",
+    "This policy explains what Manam collects when you use the site, why we collect it, and the choices you have. We collect only what we need to book and run your sessions.",
   sections: [
     {
       h: "What we collect",
@@ -50,7 +50,7 @@ export const privacy = {
 
 export const terms = {
   title: "Terms & conditions",
-  intro: "These terms apply when you use MediCore to find and book therapists. By booking a session, you agree to them.",
+  intro: "These terms apply when you use Manam to find and book therapists. By booking a session, you agree to them.",
   sections: [
     {
       h: "Your account",
@@ -76,8 +76,8 @@ export const terms = {
     {
       h: "About the therapy",
       p: [
-        "Therapists on MediCore are independent professionals. MediCore checks their identity and qualifications but doesn't provide medical advice itself.",
-        "MediCore is not an emergency service. In an emergency, call 112, or the Tele-MANAS helpline on 14416.",
+        "Therapists on Manam are independent professionals. Manam checks their identity and qualifications but doesn't provide medical advice itself.",
+        "Manam is not an emergency service. In an emergency, call 112, or the Tele-MANAS helpline on 14416.",
       ],
     },
     {

@@ -6,7 +6,7 @@
 import Doctors from "@/components/sections/Doctors";
 
 export const metadata = {
-  title: "Doctors · MediCore",
+  title: "Doctors · Manam",
   description: "Find a therapist by specialty, language, fee or concern, and book a session.",
 };
 

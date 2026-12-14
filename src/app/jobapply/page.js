@@ -820,7 +820,7 @@ export default function JobApplyPage() {
             {loading ? "Loading positions" : `${jobs.length} open ${jobs.length === 1 ? "position" : "positions"}`}
           </div>
           <h1 className="mt-6 text-4xl font-extrabold leading-[1.05] tracking-tight text-slate-900 sm:text-5xl">
-            Join MediCore&apos;s
+            Join Manam&apos;s
             <span className="block text-primary-dark">network of specialists.</span>
           </h1>
           <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-600">

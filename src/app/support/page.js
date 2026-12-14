@@ -7,8 +7,8 @@ import { support, emergency, supportFaq } from "@/data/support";
 import ContactForm from "./ContactForm";
 
 export const metadata = {
-  title: "Team support · MediCore",
-  description: "Call or write to the MediCore support team for help with bookings, payments and your account.",
+  title: "Team support · Manam",
+  description: "Call or write to the Manam support team for help with bookings, payments and your account.",
 };
 
 function Icon({ d, className = "h-5 w-5" }) {

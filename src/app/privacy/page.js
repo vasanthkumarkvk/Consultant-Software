@@ -2,7 +2,7 @@
 import LegalPage from "@/components/layout/LegalPage";
 import { privacy } from "@/data/legal";
 
-export const metadata = { title: "Privacy policy · MediCore" };
+export const metadata = { title: "Privacy policy · Manam" };
 
 export default function PrivacyPage() {
   return <LegalPage doc={privacy} />;

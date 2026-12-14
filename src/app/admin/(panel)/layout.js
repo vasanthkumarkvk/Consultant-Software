@@ -93,10 +93,8 @@ export default function PanelLayout({ children }) {
         }`}
       >
         <div className="flex h-16 items-center gap-2 px-6">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary font-bold text-slate-900">
-            +
-          </span>
-          <span className="text-base font-semibold text-slate-900">MediCore</span>
+      
+          <span className="text-base font-semibold text-slate-900">Manam</span>
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">

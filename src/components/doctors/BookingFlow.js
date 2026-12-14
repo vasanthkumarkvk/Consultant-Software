@@ -361,7 +361,7 @@ export default function BookingFlow({ t, token, user, onClose, onDone, onAuthExp
       const { booking, paymentId } = await payForBooking({
         token,
         bookingId: id,
-        brand: "MediCore",
+        brand: "Manam",
         description: `${form.session || "Therapy"} session with ${d.name}`,
         prefill: { name: form.name.trim(), email: form.email.trim(), contact: patientPhone ? `+${patientPhone}` : undefined },
       });

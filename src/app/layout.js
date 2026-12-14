@@ -6,7 +6,7 @@ import LoginModal from "@/components/LoginModal";
 import SiteFooter from "@/components/layout/SiteFooter";
 
 export const metadata = {
-  title: "MediCore",
+  title: "Manam",
   description: "One platform to run every ward and desk.",
 };
 

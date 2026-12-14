@@ -49,7 +49,7 @@ const TABS = [
     label: "For doctors",
     icon: "M12 12a4.5 4.5 0 100-9 4.5 4.5 0 000 9zM4.5 20a7.5 7.5 0 0115 0M18 8v4M16 10h4",
     heading: "Bring your practice online, today",
-    body: "Join MediCore's network and manage your schedule, patients and payments from one dashboard.",
+    body: "Join Manam's network and manage your schedule, patients and payments from one dashboard.",
     points: ["Free onboarding & setup", "Reach 1,284+ active patients", "Set your own hours"],
     cta: { label: "Join as a doctor", href: "/jobapply" },
   },

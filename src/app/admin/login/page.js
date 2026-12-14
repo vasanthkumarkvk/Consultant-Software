@@ -62,10 +62,8 @@ export default function LoginPage() {
         <div className="pointer-events-none absolute -bottom-32 -left-20 h-96 w-[140%] rounded-[50%] bg-white/40" />
 
         <div className="relative flex items-center gap-2">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-lg font-bold text-slate-900">
-            +
-          </span>
-          <span className="text-lg font-semibold text-slate-900">MediCore</span>
+       
+          <span className="text-lg font-semibold text-slate-900">Manam</span>
         </div>
 
         <div className="relative max-w-md">
@@ -98,7 +96,7 @@ export default function LoginPage() {
         </div>
 
         <p className="relative text-xs text-slate-500">
-          © {new Date().getFullYear()} MediCore. All rights reserved.
+          © {new Date().getFullYear()} Manam. All rights reserved.
         </p>
       </section>
 
@@ -110,7 +108,7 @@ export default function LoginPage() {
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-lg font-bold text-slate-900">
               +
             </span>
-            <span className="text-lg font-semibold text-slate-900">MediCore</span>
+            <span className="text-lg font-semibold text-slate-900">Manam</span>
           </div>
 
           <div className="rounded-3xl border border-slate-100 bg-white p-8 shadow-[0_20px_60px_-20px_rgba(149,139,217,0.35)]">

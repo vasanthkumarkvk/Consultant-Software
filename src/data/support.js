@@ -5,7 +5,7 @@
 export const support = {
   phone: "+91 98765 43210", // shown to patients
   phoneHref: "tel:+919876543210", // same number, digits only
-  email: "support@medicore.in",
+  email: "support@Manam.in",
   hours: "Mon to Sat, 9 AM to 7 PM",
   responseTime: "We reply to emails within one working day.",
 };

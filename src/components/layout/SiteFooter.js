@@ -48,12 +48,8 @@ export default function SiteFooter() {
         <div className="mt-10 flex flex-col gap-4 text-xs text-slate-800 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <Link href="/" className="inline-flex items-center gap-2.5">
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-white text-primary-dark">
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-              </span>
-              <span className="text-base font-bold text-slate-900">MediCore</span>
+           
+              <span className="text-base font-bold text-slate-900">Manam</span>
             </Link>
             <span>© 2027. All rights reserved.</span>
           </div>

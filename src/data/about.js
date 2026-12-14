@@ -23,7 +23,7 @@ export const modules = [
   { name: "Hiring", text: "Open roles and job applications handled from the same admin panel.", where: "/jobapply" },
 ];
 
-// Who uses MediCore and where they start.
+// Who uses Manam and where they start.
 export const audiences = [
   { who: "Patients", text: "Find a doctor, book and pay, then keep track of every session and unfinished booking under Activities.", cta: "Find a doctor", href: "/doctors" },
   { who: "Doctors", text: "Set up a profile once, get approved, then see sessions and earnings in one place.", cta: "Doctor login", href: "/therapist/login" },
@@ -54,7 +54,7 @@ export const bookingSteps = [
 // How patient data and payments are handled. Keep these true to how the system actually works.
 export const safeguards = [
   { title: "Login with your phone", text: "Patients sign in with a one-time password sent to their mobile. No passwords to remember or leak." },
-  { title: "Payments through Razorpay", text: "Card and UPI details are entered on Razorpay's secure page. MediCore never sees or stores them." },
+  { title: "Payments through Razorpay", text: "Card and UPI details are entered on Razorpay's secure page. Manam never sees or stores them." },
   { title: "Only your doctor sees your details", text: "What you share while booking goes to the doctor you booked, not to other doctors." },
   { title: "Every doctor is checked", text: "Doctors submit qualifications and ID proof, and the hospital team approves them before they can take bookings." },
 ];

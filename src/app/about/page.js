@@ -7,8 +7,8 @@ import { content } from "@/data/site";
 import { visitSteps, modules, audiences, stories, bookingSteps, safeguards, faqs } from "@/data/about";
 
 export const metadata = {
-  title: "About · MediCore",
-  description: "What MediCore is, how booking works, and what it does for patients, doctors and hospital staff.",
+  title: "About · Manam",
+  description: "What Manam is, how booking works, and what it does for patients, doctors and hospital staff.",
 };
 
 const WRAP = "mx-auto max-w-7xl px-5 sm:px-8";
@@ -106,7 +106,7 @@ export default function AboutPage() {
       {/* Privacy and safety */}
       <section className="mt-24 bg-white py-20">
         <div className={WRAP}>
-          <SectionHead title="Your details stay where they belong" text="Health information is personal. This is how MediCore handles it." />
+          <SectionHead title="Your details stay where they belong" text="Health information is personal. This is how Manam handles it." />
           <div className="mt-10 grid gap-px overflow-hidden rounded-3xl bg-slate-200 ring-1 ring-slate-200 sm:grid-cols-2 lg:grid-cols-4">
             {safeguards.map((g) => (
               <div key={g.title} className="bg-white p-6">

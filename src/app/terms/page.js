@@ -2,7 +2,7 @@
 import LegalPage from "@/components/layout/LegalPage";
 import { terms } from "@/data/legal";
 
-export const metadata = { title: "Terms & conditions · MediCore" };
+export const metadata = { title: "Terms & conditions · Manam" };
 
 export default function TermsPage() {
   return <LegalPage doc={terms} />;

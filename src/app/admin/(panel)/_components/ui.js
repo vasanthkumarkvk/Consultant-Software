@@ -1,7 +1,7 @@
 "use client";
 
 // Shared building blocks for the admin pages (Patients, Billing, Pharmacy, Beds, Reports).
-// Same look as /admin/dashboard: white cards, slate text, MediCore teal (#00786f).
+// Same look as /admin/dashboard: white cards, slate text, Manam teal (#00786f).
 // The underscore folder keeps this out of the URL routes.
 
 import { appFont } from "@/app/fonts";
