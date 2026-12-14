@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { appFont as figtree } from "@/app/fonts";
 
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.crazystory.in/api";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
 const LOGIN_PATH = "/therapist/login";
 const TOKEN_KEY = "therapist_token";
 const USER_KEY = "therapist_user";

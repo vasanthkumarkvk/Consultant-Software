@@ -24,7 +24,7 @@ import { ContactSection } from "./contact";
 import DatePicker from "./DatePicker";
 
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.crazystory.in/api";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
 const FILE_BASE = API.replace(/\/api\/?$/, "") + "/storage/";
 const PROFILE_PATH = "/therapist/profile";
 const STEP_PATH = "/therapist/profile/step"; // + "/1" ... "/5"

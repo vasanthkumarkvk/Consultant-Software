@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState, useCallback } from "react";
 import { FONT, ICONS, Card, PageHeader, Pill, GhostButton, SearchBox, Stats, Svg, Tabs, downloadCsv } from "../_components/ui";
 
 /* ---------- API helper ---------- */
-const API = process.env.NEXT_PUBLIC_API_URL || "https://api.crazystory.in/api";
+const API = process.env.NEXT_PUBLIC_API_URL || "https://api.zetsap.com/api";
 
 async function api(path, signal) {
   const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;

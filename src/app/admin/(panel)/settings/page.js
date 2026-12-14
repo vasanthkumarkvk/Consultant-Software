@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://api.crazystory.in/api";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://api.zetsap.com/api";
 
 const FIELDS = [
   { key: "platform_commission", label: "Platform commission", hint: "Taken from every session fee" },

@@ -10,7 +10,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.crazystory.in/api";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api";
 const FILE_BASE = API.replace(/\/api\/?$/, "") + "/storage/";
 const TOKEN_KEY = "therapist_token";
 const USER_KEY = "therapist_user";

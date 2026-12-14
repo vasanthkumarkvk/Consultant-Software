@@ -1,4 +1,4 @@
-const BASE = `${process.env.NEXT_PUBLIC_API_URL ?? "https://api.crazystory.in/api"}/patient`;
+const BASE = `${process.env.NEXT_PUBLIC_API_URL ?? "https://api.zetsap.com/api"}/patient`;
 
 async function post(path, body) {
   const res = await fetch(`${BASE}${path}`, {
